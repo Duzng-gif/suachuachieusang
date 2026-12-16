@@ -1,0 +1,2175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#1e3a8a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Chiếu Sáng">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <title>Giám sát Sửa chữa Chiếu sáng & Giao thông</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --primary-soft: #eff6ff;
+      --teal: #0f766e;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --radius: 14px;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      padding-bottom: 76px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ===== LOGIN SCREEN ===== */
+    .login-shell {
+      min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+      background: linear-gradient(145deg, #0f172a 0%, #1e3a8a 55%, #0f766e 100%);
+    }
+    .login-card {
+      width: 100%; max-width: 420px;
+      background: #fff; border-radius: 20px; padding: 30px 26px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.35);
+    }
+    .login-logo {
+      width: 58px; height: 58px; border-radius: 16px; margin: 0 auto 12px;
+      background: linear-gradient(135deg, #1e3a8a, #0f766e);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px; box-shadow: 0 8px 20px rgba(30,58,138,0.3);
+    }
+    .pw-wrap { position: relative; }
+    .pw-toggle {
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      border: none; background: transparent; cursor: pointer; font-size: 16px; color: var(--muted);
+    }
+
+    /* ===== HEADER ===== */
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 52%, #0f766e 100%);
+      color: #fff; padding: 11px 16px;
+      position: sticky; top: 0; z-index: 60;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.2);
+    }
+    .header-inner {
+      max-width: 1240px; margin: 0 auto;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.25);
+      display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: 15.5px; font-weight: 800; }
+    .header-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; font-size: 11.5px; }
+    .meta-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: rgba(255,255,255,0.14); padding: 2px 8px; border-radius: 99px;
+    }
+    .meta-pill.online { background: rgba(16, 185, 129, 0.28); }
+    .meta-pill.offline { background: rgba(239, 68, 68, 0.38); }
+    .user-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .role-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 11px; border-radius: 99px; font-size: 12px; font-weight: 700;
+    }
+    .role-owner { background: #fef08a; color: #713f12; }
+    .role-contractor { background: #ccfbf1; color: #115e59; }
+    .role-crew { background: #dbeafe; color: #1e3a8a; }
+    .mode-switch {
+      display: flex; gap: 4px; background: rgba(255,255,255,0.14);
+      padding: 3px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18);
+    }
+    .mode-btn {
+      border: none; background: transparent; color: rgba(255,255,255,0.92);
+      padding: 6px 11px; border-radius: 7px; font-weight: 700; font-size: 12.5px; cursor: pointer;
+    }
+    .mode-btn.active { background: #fff; color: var(--primary-dark); }
+    .hdr-icon-btn {
+      border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12);
+      color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .hdr-icon-btn:hover { background: rgba(255,255,255,0.22); }
+
+    /* ===== LAYOUT & CARDS ===== */
+    .container { max-width: 1240px; margin: 16px auto; padding: 0 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px; margin-bottom: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card-title {
+      margin: 0 0 14px; font-size: 15px; font-weight: 800; color: var(--primary-dark);
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding-bottom: 10px; border-bottom: 1px solid #f1f5f9;
+    }
+    .step-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; border-radius: 7px;
+      background: var(--primary-soft); color: var(--primary);
+      font-size: 12.5px; font-weight: 800; margin-right: 6px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 768px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .grid-2-mob { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .container { padding: 0 10px; }
+      .card { padding: 14px; }
+      .brand h1 { font-size: 14px; }
+    }
+
+    /* ===== INPUTS & BUTTONS ===== */
+    label { display: block; font-weight: 600; font-size: 12.5px; margin-bottom: 5px; color: #334155; }
+    input[type="text"], input[type="number"], input[type="password"], input[type="search"], select, textarea {
+      width: 100%; padding: 10px 12px; border: 1.5px solid #cbd5e1;
+      border-radius: 9px; font-size: 14px; background: #fff; color: var(--text); font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(29,78,216,0.14);
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: none; border-radius: 9px; padding: 10px 14px;
+      font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+      transition: transform 0.1s, opacity 0.15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; }
+    .btn-teal { background: linear-gradient(135deg, #14b8a6, #0f766e); color: #fff; }
+    .btn-success { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+    .btn-danger { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; }
+    .btn-warning { background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; }
+    .btn-dark { background: #1e293b; color: #fff; }
+    .btn-outline { background: #fff; color: var(--text); border: 1.5px solid #cbd5e1; }
+    .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 7px; }
+    .btn-xs { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; }
+    .btn-block { width: 100%; padding: 13px; font-size: 15px; }
+
+    /* ===== SEGMENTED & CHIPS ===== */
+    .seg-group { display: flex; gap: 6px; }
+    .seg-btn {
+      flex: 1; padding: 9px 6px; border: 1.5px solid #cbd5e1; background: #f8fafc;
+      border-radius: 9px; font-weight: 700; font-size: 13px; cursor: pointer; text-align: center;
+    }
+    .seg-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .check-chip {
+      display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+      border: 1.5px solid #cbd5e1; border-radius: 10px; background: #fff; cursor: pointer;
+      font-weight: 600; font-size: 13px; user-select: none;
+    }
+    .check-chip.checked { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
+    .check-chip input { width: 17px; height: 17px; accent-color: var(--primary); margin: 0; }
+
+    /* ===== ALERTS, BADGES & STEPPER ===== */
+    .alert { padding: 11px 14px; border-radius: 10px; font-size: 13px; margin-top: 10px; border-left: 4px solid; }
+    .alert-danger { background: var(--danger-soft); border-color: var(--danger); color: #991b1b; }
+    .alert-info { background: var(--primary-soft); border-color: var(--primary); color: #1e3a8a; }
+    .alert-warn { background: var(--warning-soft); border-color: var(--warning); color: #92400e; }
+    .alert-success { background: var(--success-soft); border-color: var(--success); color: #065f46; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700; }
+    .b-pending { background: #fef3c7; color: #92400e; }
+    .b-wait-owner { background: #dbeafe; color: #1e40af; }
+    .b-approved { background: #d1fae5; color: #065f46; }
+    .b-redo { background: #ffedd5; color: #9a3412; }
+    .b-rejected { background: #fee2e2; color: #991b1b; }
+    .b-repeat { background: #dc2626; color: #fff; }
+    .b-extra { background: #ffedd5; color: #9a3412; }
+    .b-reuse { background: #e0f2fe; color: #075985; }
+    .b-power { background: #e2e8f0; color: #1e293b; }
+    .b-urgent { background: #dc2626; color: #fff; }
+    .b-normal { background: #dbeafe; color: #1e40af; }
+
+    .stepper { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 12px 0 16px; background: #f8fafc; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
+    .step-node { flex: 1; text-align: center; font-size: 11.5px; font-weight: 700; color: #94a3b8; }
+    .step-node .dot-s { width: 22px; height: 22px; border-radius: 50%; margin: 0 auto 4px; display: flex; align-items: center; justify-content: center; background: #e2e8f0; color: #64748b; font-size: 11px; }
+    .step-node.done { color: var(--success); }
+    .step-node.done .dot-s { background: var(--success); color: #fff; }
+    .step-node.curr { color: var(--primary); }
+    .step-node.curr .dot-s { background: var(--primary); color: #fff; }
+    .step-node.fail { color: var(--danger); }
+    .step-node.fail .dot-s { background: var(--danger); color: #fff; }
+
+    /* ===== PHOTO UPLOAD ===== */
+    .photo-box { border: 2px dashed #cbd5e1; border-radius: 12px; padding: 14px; text-align: center; background: #f8fafc; }
+    .photo-box.has-photo { border-style: solid; border-color: #10b981; background: #f0fdf4; }
+    .photo-preview { width: 100%; max-height: 220px; object-fit: contain; border-radius: 9px; margin-top: 10px; display: none; cursor: pointer; background: #0f172a; }
+
+    /* ===== KPI & TABS ===== */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    @media (max-width: 768px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+    .kpi {
+      background: #fff; border: 1px solid var(--border); border-radius: 13px; padding: 14px 15px;
+      box-shadow: var(--shadow-sm); border-top: 4px solid var(--primary); cursor: pointer; transition: transform 0.15s;
+    }
+    .kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+    .kpi.k-warn { border-top-color: var(--warning); }
+    .kpi.k-ok { border-top-color: var(--success); }
+    .kpi.k-danger { border-top-color: var(--danger); }
+    .kpi .k-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi .val { font-size: 24px; font-weight: 800; color: var(--text); margin: 4px 0 2px; }
+    .kpi .sub { font-size: 11.5px; color: var(--muted); }
+
+    .subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--border); }
+    .subtab { padding: 8px 13px; border-radius: 8px; border: none; background: transparent; color: #475569; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .subtab.active { background: var(--primary-dark); color: #fff; }
+
+    /* ===== TABLES ===== */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.wide-table { min-width: 960px; }
+    table.compact-table { min-width: 0; width: 100%; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 700; color: #334155; white-space: nowrap; }
+    tr.total-row td { background: #e2e8f0 !important; font-weight: 800; }
+    .num { text-align: center; }
+    .money { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.wide-table th:first-child, table.wide-table td:first-child {
+      position: sticky; left: 0; z-index: 2; background: #fff; box-shadow: 2px 0 4px rgba(15,23,42,0.05);
+    }
+    table.wide-table th:first-child { background: #f8fafc; z-index: 3; }
+    table.wide-table tr.total-row td:first-child { background: #e2e8f0 !important; }
+    .empty-state { text-align: center; padding: 24px 16px; color: var(--muted); font-size: 13.5px; background: #f8fafc; border-radius: 10px; border: 1px dashed #cbd5e1; }
+
+    /* ===== TICKET CARDS ===== */
+    .ticket-item {
+      border: 1px solid var(--border); border-left: 4px solid #cbd5e1;
+      border-radius: 12px; padding: 14px; margin-bottom: 12px; background: #fff; box-shadow: var(--shadow-sm);
+    }
+    .ticket-item.st-pending { border-left-color: var(--warning); }
+    .ticket-item.st-wait-owner { border-left-color: var(--primary); }
+    .ticket-item.st-approved { border-left-color: var(--success); }
+    .ticket-item.st-redo { border-left-color: #ea580c; background: #fffbf7; }
+    .ticket-item.st-rejected { border-left-color: var(--danger); }
+    .ticket-item.st-repeat { border-left-color: #dc2626; background: #fffafa; }
+    .ticket-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .ticket-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12.5px; color: #475569; margin-bottom: 8px; }
+    .thumb-row { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+    .thumb-card { position: relative; display: inline-block; }
+    .thumb-img { width: 118px; height: 86px; object-fit: cover; border-radius: 8px; border: 1.5px solid #cbd5e1; cursor: pointer; background: #0f172a; display: block; }
+    .thumb-tag { position: absolute; bottom: 4px; left: 4px; background: rgba(15,23,42,0.78); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+
+    /* ===== PROGRESS, MAP & CHARTS ===== */
+    .prog-wrap { width: 100%; min-width: 110px; }
+    .prog-track { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    .prog-fill { height: 100%; border-radius: 99px; }
+    .prog-ok { background: #10b981; }
+    .prog-warn { background: #f59e0b; }
+    .prog-over { background: #ef4444; }
+    #gisMap { width: 100%; height: 380px; border-radius: 12px; border: 1px solid var(--border); z-index: 1; }
+    .chart-box { position: relative; height: 265px; width: 100%; }
+    .map-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 8px; color: #475569; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+
+    /* ===== MOBILE BOTTOM BAR ===== */
+    .mob-nav {
+      display: none; position: fixed; bottom: 0; left: 0; right: 0;
+      background: #fff; border-top: 1px solid var(--border);
+      box-shadow: 0 -2px 12px rgba(15,23,42,0.08); z-index: 55;
+      padding: 5px 4px; justify-content: space-around;
+    }
+    .mob-nav-btn {
+      flex: 1; border: none; background: transparent; color: #64748b;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      font-size: 10.5px; font-weight: 700; padding: 4px 2px; cursor: pointer;
+    }
+    .mob-nav-btn .ico { font-size: 17px; line-height: 1; }
+    .mob-nav-btn.active { color: var(--primary); }
+    @media (max-width: 768px) {
+      .mob-nav { display: flex; }
+      #supSubtabsDesktop { display: none; }
+    }
+
+    /* ===== MODALS, TOAST, LOADING ===== */
+    .hidden { display: none !important; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.72); backdrop-filter: blur(2px);
+      display: flex; align-items: center; justify-content: center; z-index: 120; padding: 14px;
+    }
+    .modal-box {
+      background: #fff; border-radius: 14px; max-width: 860px; width: 100%;
+      padding: 18px; max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 45px rgba(0,0,0,0.3);
+    }
+    .toast {
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      background: #0f172a; color: #fff; padding: 11px 20px; border-radius: 99px;
+      font-weight: 700; font-size: 13px; z-index: 160; box-shadow: 0 6px 20px rgba(0,0,0,0.3); max-width: 92vw; text-align: center;
+    }
+    .loading-bar {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg, #38bdf8, #34d399, #fbbf24, #38bdf8);
+      background-size: 200% 100%; animation: shimmer 1.2s infinite linear; z-index: 200;
+    }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+    #printArea { display: none; }
+    @media print {
+      body * { visibility: hidden; }
+      #printArea, #printArea * { visibility: visible; }
+      #printArea { display: block !important; position: absolute; left: 0; top: 0; width: 100%; background: #fff; color: #000; font-family: "Times New Roman", serif; font-size: 12.5pt; padding: 8px; }
+      #printArea table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11pt; }
+      #printArea th, #printArea td { border: 1px solid #000; padding: 5px 6px; }
+      #printArea th { background: #f1f5f9 !important; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loadingBar" class="loading-bar hidden"></div>
+
+  <!-- ==================== MÀN HÌNH ĐĂNG NHẬP 3 CẤP ==================== -->
+  <div id="loginScreen" class="login-shell">
+    <div class="login-card">
+      <div class="login-logo">⚡</div>
+      <h1 style="margin:0 0 4px; text-align:center; font-size:20px; color:var(--primary-dark);">Giám sát Chiếu sáng & Giao thông</h1>
+      <p style="margin:0 0 20px; text-align:center; font-size:13px; color:var(--muted);">
+        Hệ thống quản lý & nghiệm thu 3 cấp tài khoản
+      </p>
+
+      <div style="margin-bottom:12px;">
+        <label>Tên đăng nhập / Số điện thoại</label>
+        <input type="text" id="loginUser" placeholder="Nhập tên đăng nhập..." autocomplete="username" onkeydown="if(event.key==='Enter') document.getElementById('loginPass').focus()">
+      </div>
+      <div style="margin-bottom:12px;">
+        <label>Mật khẩu</label>
+        <div class="pw-wrap">
+          <input type="password" id="loginPass" placeholder="Nhập mật khẩu..." autocomplete="current-password" onkeydown="if(event.key==='Enter') doLogin()" style="padding-right:42px;">
+          <button type="button" class="pw-toggle" onclick="togglePwVis('loginPass', this)" title="Hiện/ẩn mật khẩu">👁️</button>
+        </div>
+      </div>
+
+      <div id="loginError" class="alert alert-danger hidden" style="margin:0 0 12px; text-align:center;"></div>
+
+      <button id="btnLogin" class="btn btn-primary btn-block" onclick="doLogin()">🔐 Đăng nhập hệ thống</button>
+
+      <div style="margin-top:18px; padding-top:14px; border-top:1px solid #f1f5f9; font-size:12px; color:var(--muted); text-align:center;">
+        Phân quyền tự động theo tài khoản:<br>
+        <b>👷 Đội sửa chữa</b> • <b>🔧 Giám sát Nhà thầu</b> • <b>🏛️ Giám sát Chủ đầu tư</b>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ỨNG DỤNG CHÍNH (SAU KHI ĐĂNG NHẬP) ==================== -->
+  <div id="appShell" class="hidden">
+    <header>
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-icon">⚡</div>
+          <div>
+            <h1>Giám sát Sửa chữa Chiếu sáng & Giao thông</h1>
+            <div class="header-meta">
+              <span id="gpsStatus" class="meta-pill">📍 Đang lấy GPS...</span>
+              <span id="netStatus" class="meta-pill online">🟢 Trực tuyến</span>
+              <span id="draftBadge" class="meta-pill hidden" style="cursor:pointer; background:rgba(245,158,11,0.38);" onclick="scrollToDrafts()">💾 0 nháp</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="user-bar">
+          <span id="userRolePill" class="role-pill role-crew">👷 ...</span>
+          <div id="modeSwitchWrap" class="mode-switch hidden">
+            <button id="btnModeSup" class="mode-btn active" onclick="switchMode('sup')">🛡️ Quản lý & Duyệt</button>
+            <button id="btnModeCrew" class="mode-btn" onclick="switchMode('crew')">👷 Lập phiếu</button>
+          </div>
+          <button class="hdr-icon-btn" onclick="openChangePwModal()" title="Đổi mật khẩu">🔑</button>
+          <button class="hdr-icon-btn" onclick="doLogout()" title="Đăng xuất">🚪 Thoát</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="container">
+
+      <!-- ==================== KHU VỰC ĐỘI SỬA CHỮA ==================== -->
+      <div id="viewCrew" class="hidden">
+        <!-- Tab nội bộ cho Đội sửa chữa: Lập phiếu mới | Phiếu đã gửi (Xem chi tiết chỉ đọc) -->
+        <div class="subtabs" style="margin-bottom:14px;">
+          <button class="subtab active" data-crew="form" onclick="switchCrewTab('form')">📝 Lập phiếu sửa chữa</button>
+          <button class="subtab" data-crew="sent" onclick="switchCrewTab('sent')">📋 Phiếu đã gửi (<span id="crewSentBadge">0</span>)</button>
+        </div>
+
+        <!-- TAB CON 1: FORM LẬP PHIẾU -->
+        <div id="crewTab_form">
+          <div id="offlineDraftCard" class="card hidden" style="border-left:4px solid var(--warning); background:#fffbeb;">
+            <h2 class="card-title" style="color:#92400e; margin-bottom:8px;">
+              <span>💾 Phiếu đang lưu tạm trên máy (Chưa đồng bộ)</span>
+              <button class="btn btn-warning btn-sm" onclick="syncAllDrafts()">📤 Gửi đồng bộ</button>
+            </h2>
+            <div id="offlineDraftList"></div>
+          </div>
+
+          <div id="crewTasksCard" class="card hidden" style="border-left:4px solid #ef4444;">
+            <h2 class="card-title" style="color:#b91c1c; margin-bottom:10px;">
+              <span>📌 Lệnh báo hỏng / Giao việc cần xử lý (<span id="crewTaskCount">0</span>)</span>
+              <button class="btn btn-outline btn-sm" onclick="loadData()">🔄 Cập nhật</button>
+            </h2>
+            <div id="crewTasksList"></div>
+          </div>
+
+          <div id="linkedTaskBanner" class="alert alert-warn hidden" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span id="linkedTaskText"></span>
+            <button class="btn btn-outline btn-xs" onclick="clearLinkedTask()">✕ Bỏ liên kết</button>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">
+              <span><span class="step-badge">1</span>Vị trí & Phân hệ sửa chữa</span>
+              <button class="btn btn-outline btn-sm" onclick="loadData()">🔄 Tải lại</button>
+            </h2>
+            <div class="grid-2">
+              <div>
+                <label>Đội / Kỹ thuật viên thực hiện *</label>
+                <input type="text" id="doiSuaChua" placeholder="Tự động điền theo tài khoản">
+              </div>
+              <div>
+                <label>Phân hệ thiết bị *</label>
+                <select id="phanHe" onchange="onPhanHeChange()">
+                  <option value="Chiếu sáng cao áp">💡 Chiếu sáng cao áp (250W / 150W / 125W)</option>
+                  <option value="Chiếu sáng LED">✨ Chiếu sáng LED đường phố</option>
+                  <option value="Đèn trang trí">🎇 Đèn trang trí đô thị</option>
+                  <option value="Tín hiệu giao thông">🚦 Đèn tín hiệu giao thông</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:12px;">
+              <div>
+                <label>Tìm nhanh & Chọn Tuyến đường / TBA *</label>
+                <input type="search" id="routeSearch" placeholder="🔍 Gõ tên đường hoặc TBA..." oninput="renderRouteOptions()" style="margin-bottom:6px;">
+                <select id="tenTuyen" onchange="onRouteChange()"></select>
+              </div>
+              <div>
+                <label>Công suất / Loại hệ thống</label>
+                <select id="congSuat" onchange="onPowerChange()">
+                  <option value="250W">250W</option>
+                  <option value="150W">150W</option>
+                  <option value="125W">125W</option>
+                  <option value="LED 150W">LED 150W</option>
+                  <option value="LED 120W">LED 120W</option>
+                  <option value="LED 8W">LED 8W</option>
+                  <option value="Nguồn 12V">Nguồn 12V</option>
+                  <option value="THGT">Tín hiệu giao thông</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:12px;">
+              <div>
+                <label id="lblSoCot">Số cột / Vị trí tủ *</label>
+                <input type="text" id="soCot" placeholder="Ví dụ: 8, 16, Tủ 01..." oninput="onPoleOrArmChange()">
+              </div>
+              <div id="armSelectorWrap">
+                <label>Vị trí cần đèn (Cột cần kép chọn Trái / Phải)</label>
+                <div class="seg-group">
+                  <button type="button" class="seg-btn active" data-arm="Đơn" onclick="selectArm('Đơn')">Cần đơn</button>
+                  <button type="button" class="seg-btn" data-arm="T" onclick="selectArm('T')">Cần Trái (T)</button>
+                  <button type="button" class="seg-btn" data-arm="P" onclick="selectArm('P')">Cần Phải (P)</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="repeatAlertBox" class="alert alert-danger hidden"></div>
+            <div id="mismatchAlertBox" class="alert alert-warn hidden"></div>
+          </div>
+
+          <div id="boxCaoAp" class="card">
+            <h2 class="card-title">
+              <span><span class="step-badge">2</span>Linh kiện cao áp thay thế (1 đầu đèn)</span>
+              <button type="button" class="btn btn-warning btn-sm" onclick="toggleFullSet()">⚡ Thay cả bộ</button>
+            </h2>
+            <div class="check-grid">
+              <label class="check-chip" id="chip_bong"><input type="checkbox" id="chkBong" onchange="syncChip(this)"> 💡 Bóng cao áp</label>
+              <label class="check-chip" id="chip_cl"><input type="checkbox" id="chkChanLuu" onchange="syncChip(this)"> 🔋 Chấn lưu</label>
+              <label class="check-chip" id="chip_km"><input type="checkbox" id="chkKichMoi" onchange="syncChip(this)"> ⚡ Kích mồi</label>
+              <label class="check-chip" id="chip_dui"><input type="checkbox" id="chkDuiDen" onchange="syncChip(this)"> 🔌 Đui đèn cao áp</label>
+              <label class="check-chip" id="chip_chao"><input type="checkbox" id="chkBoChao" onchange="syncChip(this)"> 🛡️ Bộ chao đèn</label>
+            </div>
+            <div style="margin-top:12px; padding:12px; background:#f0f9ff; border:1.5px solid #bae6fd; border-radius:10px;">
+              <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; color:#0369a1;">
+                <input type="checkbox" id="chkTanDung" onchange="toggleTanDung()" style="width:18px; height:18px; accent-color:#0284c7;">
+                <span>♻️ Sử dụng thiết bị tận dụng (Không cộng vật tư mua mới)</span>
+              </label>
+              <div id="tanDungDetail" class="hidden" style="margin-top:8px;">
+                <select id="maTanDung">
+                  <option value="Tận dụng thiết bị 150W">Tận dụng thiết bị 150W</option>
+                  <option value="Bộ chao tận dụng">Bộ chao tận dụng</option>
+                  <option value="Tận dụng bộ cao áp 250W">Tận dụng bộ cao áp 250W</option>
+                  <option value="Thiết bị tận dụng khác">Thiết bị tận dụng khác</option>
+                </select>
+              </div>
+            </div>
+            <div id="toHopPreview" class="alert alert-info">📋 <b>Tổ hợp dự toán tự động khớp:</b> Chưa chọn linh kiện</div>
+          </div>
+
+          <div id="boxLedOther" class="card hidden">
+            <h2 class="card-title"><span><span class="step-badge">2</span>Chi tiết thiết bị LED / Trang trí / Giao thông</span></h2>
+            <div class="grid-3">
+              <div>
+                <label>Tên thiết bị / Vật tư *</label>
+                <select id="thietBiLedKhac" onchange="checkWattageMismatch()">
+                  <option value="Bóng LED 150W">Bóng LED 150W</option>
+                  <option value="Bóng LED 120W">Bóng LED 120W</option>
+                  <option value="Bóng LED 50W">Bóng LED 50W</option>
+                  <option value="Bóng LED 20W">Bóng LED 20W</option>
+                  <option value="Bóng LED 15W">Bóng LED 15W</option>
+                  <option value="Bóng LED 8W trang trí">Bóng LED 8W trang trí</option>
+                  <option value="Nguồn LED 12V trang trí">Nguồn LED 12V trang trí</option>
+                  <option value="Bộ đèn tín hiệu giao thông (Đỏ/Vàng/Xanh)">Bộ đèn THGT (Đỏ/Vàng/Xanh)</option>
+                  <option value="Bộ đếm lùi đèn giao thông">Bộ đếm lùi đèn giao thông</option>
+                  <option value="Mạch điều khiển tủ tín hiệu GT">Mạch điều khiển tủ THGT</option>
+                  <option value="Khác (ghi rõ tại mục Phát sinh)">Khác (ghi rõ tại mục Phát sinh)</option>
+                </select>
+              </div>
+              <div><label>Số lượng</label><input type="number" id="slLedKhac" min="1" value="1"></div>
+              <div>
+                <label>Nguồn dự toán</label>
+                <select id="nguonDuToan"><option value="Trong dự toán">Có trong dự toán</option><option value="Ngoài dự toán">Ngoài dự toán</option></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title"><span><span class="step-badge">3</span>Phụ kiện cột & Phát sinh khác <span style="font-weight:500; font-size:12px; color:var(--muted);">(Không bắt buộc)</span></span></h2>
+            <div class="grid-4 grid-2-mob">
+              <div><label>Aptomat 16A</label><input type="number" id="aptomat16" min="0" value="0"></div>
+              <div><label>Aptomat 63A</label><input type="number" id="aptomat63" min="0" value="0"></div>
+              <div><label>Ghíp (cái)</label><input type="number" id="ghip" min="0" value="0"></div>
+              <div><label>Dây điện (m)</label><input type="number" id="dayDien" min="0" step="0.5" value="0"></div>
+            </div>
+            <div style="margin-top:14px; padding-top:12px; border-top:1px dashed #cbd5e1;">
+              <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; font-size:13.5px; color:#9a3412;">
+                <input type="checkbox" id="chkPhatSinh" onchange="togglePhatSinh()" style="width:18px; height:18px; accent-color:#d97706;">
+                <span>⚠️ Có nội dung Khác / Phát sinh ngoài dự toán</span>
+              </label>
+              <div id="phatSinhBox" class="hidden" style="margin-top:12px;">
+                <div class="grid-2">
+                  <div><label>Nội dung / Tên vật tư phát sinh</label><input type="text" id="noiDungPhatSinh" placeholder="VD: Xử lý chập cáp ngầm, thay contactor..."></div>
+                  <div><label>Số lượng & Đơn vị tính</label><input type="text" id="slPhatSinh" placeholder="VD: 1 lần, 2 cái, 15m..."></div>
+                </div>
+                <div style="margin-top:10px;"><label>Lý do / Ghi chú chi tiết</label><textarea id="ghiChuPhatSinh" rows="2"></textarea></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title"><span><span class="step-badge">4</span>Ảnh hiện trường (Tự nén & đóng dấu Ngày giờ + GPS + Số cột)</span></h2>
+            <div class="grid-2">
+              <div id="boxPhotoTruoc" class="photo-box">
+                <label style="text-align:center;">📷 Ảnh TRƯỚC khi sửa</label>
+                <input type="file" id="fileTruoc" accept="image/*" capture="environment" class="hidden" onchange="handlePhoto(this, 'truoc')">
+                <div style="display:flex; justify-content:center; gap:8px;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('fileTruoc').click()">📷 Chụp / Chọn ảnh Trước</button>
+                  <button type="button" id="btnDelTruoc" class="btn btn-outline btn-sm hidden" onclick="clearPhoto('truoc')">✕ Xóa</button>
+                </div>
+                <img id="prevTruoc" class="photo-preview" onclick="openImgModal(this.src, 'Ảnh Trước khi sửa')">
+              </div>
+              <div id="boxPhotoSau" class="photo-box">
+                <label style="text-align:center;">📸 Ảnh SAU khi sửa (Đèn sáng)</label>
+                <input type="file" id="fileSau" accept="image/*" capture="environment" class="hidden" onchange="handlePhoto(this, 'sau')">
+                <div style="display:flex; justify-content:center; gap:8px;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('fileSau').click()">📸 Chụp / Chọn ảnh Sau</button>
+                  <button type="button" id="btnDelSau" class="btn btn-outline btn-sm hidden" onclick="clearPhoto('sau')">✕ Xóa</button>
+                </div>
+                <img id="prevSau" class="photo-preview" onclick="openImgModal(this.src, 'Ảnh Sau khi sửa')">
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button id="btnSubmit" class="btn btn-primary btn-block" style="flex:1;" onclick="submitForm()">📤 Gửi phiếu báo cáo sửa chữa</button>
+            <button type="button" class="btn btn-outline" onclick="saveCurrentAsDraft()">💾 Lưu nháp</button>
+          </div>
+        </div>
+
+        <!-- TAB CON 2: PHIẾU ĐÃ GỬI (ĐỘI SỬA CHỮA XEM CHI TIẾT CHỈ ĐỌC — KHÔNG XÓA / KHÔNG DUYỆT) -->
+        <div id="crewTab_sent" class="hidden">
+          <div class="card" style="padding:12px 14px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-sm btn-primary" data-cf="ALL" onclick="setCrewFilter('ALL')">Tất cả</button>
+                <button class="btn btn-sm btn-outline" data-cf="PENDING" onclick="setCrewFilter('PENDING')">⏳ Chờ duyệt</button>
+                <button class="btn btn-sm btn-outline" data-cf="REDO" onclick="setCrewFilter('REDO')">↩️ Cần làm lại</button>
+                <button class="btn btn-sm btn-outline" data-cf="APPROVED" onclick="setCrewFilter('APPROVED')">✅ Đã nghiệm thu</button>
+              </div>
+              <input type="search" id="crewSearch" placeholder="🔍 Tìm tuyến, số cột, mã phiếu..." oninput="renderCrewSentList()" style="max-width:260px; padding:7px 10px;">
+            </div>
+          </div>
+          <div id="crewSentList"></div>
+        </div>
+      </div>
+
+      <!-- ==================== KHU VỰC GIÁM SÁT (NHÀ THẦU & CHỦ ĐẦU TƯ) ==================== -->
+      <div id="viewSup" class="hidden">
+        <div class="card" style="padding:13px 15px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
+              <select id="filterMonth" onchange="renderSupervisor()" style="width:auto; min-width:135px; padding:8px 10px;"></select>
+              <select id="filterPhanHe" onchange="renderSupervisor()" style="width:auto; min-width:140px; padding:8px 10px;">
+                <option value="ALL">Tất cả phân hệ</option>
+                <option value="Chiếu sáng cao áp">Chiếu sáng cao áp</option>
+                <option value="Chiếu sáng LED">Chiếu sáng LED</option>
+                <option value="Đèn trang trí">Đèn trang trí</option>
+                <option value="Tín hiệu giao thông">Tín hiệu giao thông</option>
+              </select>
+              <select id="filterStatus" onchange="renderSupervisor()" style="width:auto; min-width:165px; padding:8px 10px;">
+                <option value="ALL">Tất cả trạng thái</option>
+                <option value="WAIT_CONTRACTOR">⏳ Chờ nhà thầu duyệt</option>
+                <option value="Chờ CĐT duyệt">📤 Chờ CĐT duyệt</option>
+                <option value="Đã duyệt">✅ Đã nghiệm thu CĐT</option>
+                <option value="Yêu cầu làm lại">↩️ Yêu cầu làm lại</option>
+                <option value="Từ chối">❌ Từ chối</option>
+                <option value="PHAT_SINH">⚠️ Có phát sinh</option>
+                <option value="LAP_LOI">🔴 Lặp lỗi 90 ngày</option>
+              </select>
+              <input type="search" id="supSearch" placeholder="🔍 Tìm mã phiếu, tuyến, cột, thợ..." oninput="renderSupervisor()" style="flex:1; min-width:170px; padding:8px 11px;">
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" onclick="loadData()">🔄 Làm mới</button>
+              <button class="btn btn-primary btn-sm" onclick="openPrintReport()">📄 In Biên bản PDF</button>
+              <button class="btn btn-success btn-sm" onclick="exportExcel()">📥 Xuất Excel</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="kpiBox"></div>
+
+        <div id="supSubtabsDesktop" class="subtabs">
+          <button class="subtab active" data-sub="log" onclick="switchSupTab('log')">1. 📋 Duyệt Nhật ký</button>
+          <button class="subtab" data-sub="analytics" onclick="switchSupTab('analytics')">2. 🗺️ Bản đồ & Biểu đồ</button>
+          <button class="subtab" data-sub="vattu" onclick="switchSupTab('vattu')">3. 📦 Tổng hợp Vật tư</button>
+          <button class="subtab" data-sub="dutoan" onclick="switchSupTab('dutoan')">4. 📊 Dự toán & 250W/150W/125W</button>
+          <button class="subtab" data-sub="tasks" onclick="switchSupTab('tasks')">5. 📌 Giao việc</button>
+          <button id="tabAdminBtnDesktop" class="subtab hidden" data-sub="admin" onclick="switchSupTab('admin')">6. ⚙️ Quản trị CĐT</button>
+        </div>
+
+        <div id="supTab_log"></div>
+        <div id="supTab_analytics" class="hidden"></div>
+        <div id="supTab_vattu" class="hidden"></div>
+        <div id="supTab_dutoan" class="hidden"></div>
+        <div id="supTab_tasks" class="hidden"></div>
+        <div id="supTab_admin" class="hidden"></div>
+      </div>
+
+    </div>
+
+    <!-- Thanh điều hướng dưới cùng trên điện thoại -->
+    <nav id="mobSupNav" class="mob-nav hidden">
+      <button class="mob-nav-btn active" data-sub="log" onclick="switchSupTab('log')"><span class="ico">📋</span><span>Duyệt</span></button>
+      <button class="mob-nav-btn" data-sub="analytics" onclick="switchSupTab('analytics')"><span class="ico">🗺️</span><span>Bản đồ</span></button>
+      <button class="mob-nav-btn" data-sub="vattu" onclick="switchSupTab('vattu')"><span class="ico">📦</span><span>Vật tư</span></button>
+      <button class="mob-nav-btn" data-sub="dutoan" onclick="switchSupTab('dutoan')"><span class="ico">📊</span><span>Dự toán</span></button>
+      <button class="mob-nav-btn" data-sub="tasks" onclick="switchSupTab('tasks')"><span class="ico">📌</span><span>Giao việc</span></button>
+      <button id="tabAdminBtnMob" class="mob-nav-btn hidden" data-sub="admin" onclick="switchSupTab('admin')"><span class="ico">⚙️</span><span>Quản trị</span></button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL XEM CHI TIẾT PHIẾU (CHỈ ĐỌC CHO ĐỘI + BỔ SUNG KHI TRẢ LẠI) ==================== -->
+  <div id="detailModal" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+    <div class="modal-box" style="max-width:720px;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--border);">
+        <b id="detailTitle" style="font-size:15px; color:var(--primary-dark);">👁️ Chi tiết phiếu báo cáo</b>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('detailModal').classList.add('hidden')">✕ Đóng</button>
+      </div>
+      <div id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal xem ảnh phóng to -->
+  <div id="imgModal" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <b id="modalCaption">Ảnh hiện trường</b>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('imgModal').classList.add('hidden')">✕ Đóng</button>
+      </div>
+      <img id="modalImg" style="width:100%; border-radius:10px; max-height:72vh; object-fit:contain; background:#0f172a;">
+      <div id="modalDriveLink" style="margin-top:10px; text-align:right;"></div>
+    </div>
+  </div>
+
+  <!-- Modal Giám sát hiệu chỉnh phiếu -->
+  <div id="editModal" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+    <div class="modal-box" style="max-width:680px;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--border);">
+        <b id="editModalTitle" style="font-size:15px; color:var(--primary-dark);">✏️ Hiệu chỉnh phiếu</b>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('editModal').classList.add('hidden')">✕ Đóng</button>
+      </div>
+      <input type="hidden" id="ed_maPhieu">
+      <div class="grid-2">
+        <div>
+          <label>Phân hệ</label>
+          <select id="ed_phanHe" onchange="toggleEditSection()">
+            <option value="Chiếu sáng cao áp">Chiếu sáng cao áp</option>
+            <option value="Chiếu sáng LED">Chiếu sáng LED</option>
+            <option value="Đèn trang trí">Đèn trang trí</option>
+            <option value="Tín hiệu giao thông">Tín hiệu giao thông</option>
+          </select>
+        </div>
+        <div>
+          <label>Công suất / Loại</label>
+          <select id="ed_congSuat">
+            <option value="250W">250W</option><option value="150W">150W</option><option value="125W">125W</option>
+            <option value="LED 150W">LED 150W</option><option value="LED 120W">LED 120W</option>
+            <option value="LED 8W">LED 8W</option><option value="Nguồn 12V">Nguồn 12V</option>
+            <option value="THGT">THGT</option><option value="Khác">Khác</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-3" style="margin-top:10px;">
+        <div><label>Tên tuyến / TBA</label><input type="text" id="ed_tenTuyen"></div>
+        <div><label>Số cột</label><input type="text" id="ed_soCot"></div>
+        <div><label>Cần đèn</label><select id="ed_canDen"><option value="Đơn">Cần đơn</option><option value="T">Cần Trái (T)</option><option value="P">Cần Phải (P)</option></select></div>
+      </div>
+      <div id="ed_caoApBox" style="margin-top:12px; padding:12px; background:#f8fafc; border-radius:10px; border:1px solid var(--border);">
+        <label>Linh kiện cao áp thực tế:</label>
+        <div class="check-grid">
+          <label class="check-chip"><input type="checkbox" id="ed_bong"> Bóng</label>
+          <label class="check-chip"><input type="checkbox" id="ed_cl"> Chấn lưu</label>
+          <label class="check-chip"><input type="checkbox" id="ed_km"> Kích mồi</label>
+          <label class="check-chip"><input type="checkbox" id="ed_dui"> Đui đèn</label>
+          <label class="check-chip"><input type="checkbox" id="ed_chao"> Bộ chao</label>
+          <label class="check-chip"><input type="checkbox" id="ed_tand"> ♻️ Tận dụng</label>
+        </div>
+      </div>
+      <div id="ed_ledBox" class="hidden" style="margin-top:12px; padding:12px; background:#f8fafc; border-radius:10px; border:1px solid var(--border);">
+        <div class="grid-3">
+          <div><label>Thiết bị LED/TT/GT</label><input type="text" id="ed_thietBiLed"></div>
+          <div><label>Số lượng</label><input type="number" id="ed_slLed" min="1" value="1"></div>
+          <div><label>Nguồn DT</label><select id="ed_nguonDT"><option value="Trong dự toán">Trong dự toán</option><option value="Ngoài dự toán">Ngoài dự toán</option></select></div>
+        </div>
+      </div>
+      <div class="grid-4 grid-2-mob" style="margin-top:12px;">
+        <div><label>Aptomat 16A</label><input type="number" id="ed_ap16" min="0" value="0"></div>
+        <div><label>Aptomat 63A</label><input type="number" id="ed_ap63" min="0" value="0"></div>
+        <div><label>Ghíp</label><input type="number" id="ed_ghip" min="0" value="0"></div>
+        <div><label>Dây điện (m)</label><input type="number" id="ed_day" min="0" step="0.5" value="0"></div>
+      </div>
+      <div style="margin-top:12px;"><label>Lý do hiệu chỉnh (Tự động lưu Audit Log) *</label><input type="text" id="ed_lyDo" placeholder="Ghi rõ lý do hiệu chỉnh..."></div>
+      <div style="margin-top:10px;"><label>Ghi chú Giám sát</label><input type="text" id="ed_ghiChu"></div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px; flex-wrap:wrap;">
+        <button class="btn btn-outline" onclick="document.getElementById('editModal').classList.add('hidden')">Hủy</button>
+        <button class="btn btn-primary" onclick="saveSupEdit(false)">💾 Lưu hiệu chỉnh</button>
+        <button id="btnSaveAndApprove" class="btn btn-success" onclick="saveSupEdit(true)">✅ Lưu & Duyệt</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Đổi mật khẩu cá nhân -->
+  <div id="pwModal" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+    <div class="modal-box" style="max-width:420px;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <b style="color:var(--primary-dark);">🔑 Đổi mật khẩu tài khoản</b>
+        <button class="btn btn-outline btn-xs" onclick="document.getElementById('pwModal').classList.add('hidden')">✕</button>
+      </div>
+      <div style="margin-bottom:10px;"><label>Mật khẩu hiện tại</label><input type="password" id="pw_old"></div>
+      <div style="margin-bottom:10px;"><label>Mật khẩu mới (tối thiểu 4 ký tự)</label><input type="password" id="pw_new"></div>
+      <div style="margin-bottom:14px;"><label>Nhập lại mật khẩu mới</label><input type="password" id="pw_confirm"></div>
+      <button class="btn btn-primary btn-block" onclick="submitMyPassword()">💾 Lưu mật khẩu mới</button>
+    </div>
+  </div>
+
+  <!-- Modal xem trước & in Biên bản Nghiệm thu PDF 3 chữ ký -->
+  <div id="printModal" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+    <div class="modal-box" style="max-width:940px;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--border);">
+        <b>📄 Biên bản Xác nhận Khối lượng Nghiệm thu (3 cấp ký)</b>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ In / Lưu PDF</button>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('printModal').classList.add('hidden')">✕ Đóng</button>
+        </div>
+      </div>
+      <div id="printPreviewContent" style="border:1px solid #cbd5e1; padding:24px; border-radius:8px; background:#fff; font-family:'Times New Roman', serif;"></div>
+    </div>
+  </div>
+
+  <div id="printArea"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxm5X8DbVGVRzIeS2Qiv9P2jbaPycvowz-5WKk-qdyTwo0Gc0sQl8GWtvExBRRMeKmEsg/exec';
+
+    function apiCall(action, payload) {
+      const dataToSend = Object.assign({}, payload || {});
+      if (authToken && !dataToSend.token) dataToSend.token = authToken;
+
+      if (typeof window.google !== 'undefined' && window.google.script && window.google.script.run) {
+        return new Promise((resolve, reject) => {
+          window.google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[action](dataToSend);
+        });
+      }
+      return fetch(GAS_API_URL, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: action, payload: dataToSend })
+      }).then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+    }
+
+    const TO_HOP_COLUMNS = [
+      'Bóng, kích mồi, chấn lưu', 'Bóng, đui cao áp, chấn lưu', 'Bóng, Chấn lưu',
+      'Bóng, kích mồi', 'Bóng, đui đèn cao áp', 'Chấn lưu, kích mồi',
+      'Chấn lưu', 'Bóng đơn', 'Kích mồi', 'Bộ chao / TB tận dụng'
+    ];
+
+    let authToken = localStorage.getItem('gs_auth_token_v3') || '';
+    let currentUser = null;
+    let allRoutes = [], allRecords = [], allBudget = [], allTasks = [], allAudits = [], allAccounts = [];
+
+    let selectedArm = 'Đơn';
+    let currentGps = '';
+    let linkedTaskId = '';
+    let rawPhoto = { truoc: '', sau: '' };
+    let photoData = { truoc: '', sau: '' };
+    let resubmitPhoto = { truoc: '', sau: '' };
+    let activeSupTab = 'log';
+    let activeCrewTab = 'form';
+    let crewStatusFilter = 'ALL';
+    let activeWattFilter = 'ALL';
+    let selectedTicketIds = {};
+    let gisMapObj = null;
+    let chartInstances = {};
+    const DRAFT_STORAGE_KEY = 'lighting_offline_drafts_v3';
+
+    /* ==================== INIT & AUTH ==================== */
+    window.onload = function() {
+      updateNetBadge();
+      window.addEventListener('online', updateNetBadge);
+      window.addEventListener('offline', updateNetBadge);
+      initGPS();
+      renderOfflineDrafts();
+
+      if (authToken) {
+        setLoading(true);
+        apiCall('verifySession', { token: authToken })
+          .then(res => {
+            setLoading(false);
+            if (res && res.authenticated && res.user) {
+              enterApp(res.user);
+            } else {
+              localStorage.removeItem('gs_auth_token_v3');
+              authToken = '';
+              showLoginScreen();
+            }
+          })
+          .catch(() => { setLoading(false); showLoginScreen(); });
+      } else {
+        showLoginScreen();
+      }
+    };
+
+    function showLoginScreen() {
+      document.getElementById('loginScreen').classList.remove('hidden');
+      document.getElementById('appShell').classList.add('hidden');
+    }
+
+    function togglePwVis(inputId, btn) {
+      const inp = document.getElementById(inputId);
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+      btn.textContent = inp.type === 'password' ? '👁️' : '🙈';
+    }
+
+    function doLogin() {
+      const u = document.getElementById('loginUser').value.trim();
+      const p = document.getElementById('loginPass').value.trim();
+      const errBox = document.getElementById('loginError');
+      errBox.classList.add('hidden');
+      if (!u || !p) {
+        errBox.textContent = 'Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      const btn = document.getElementById('btnLogin');
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang xác thực...';
+      setLoading(true);
+
+      apiCall('loginUser', { username: u, password: p })
+        .then(res => {
+          setLoading(false);
+          btn.disabled = false;
+          btn.textContent = '🔐 Đăng nhập hệ thống';
+          if (res && res.success) {
+            authToken = res.token;
+            localStorage.setItem('gs_auth_token_v3', authToken);
+            document.getElementById('loginPass').value = '';
+            enterApp(res.user);
+            showToast('👋 Chào mừng ' + res.user.fullName + '!');
+          } else {
+            errBox.textContent = '❌ ' + (res && res.message ? res.message : 'Đăng nhập thất bại.');
+            errBox.classList.remove('hidden');
+          }
+        })
+        .catch(err => {
+          setLoading(false);
+          btn.disabled = false;
+          btn.textContent = '🔐 Đăng nhập hệ thống';
+          errBox.textContent = '⚠️ Lỗi kết nối: ' + err.message;
+          errBox.classList.remove('hidden');
+        });
+    }
+
+    function doLogout() {
+      if (!confirm('Bạn muốn đăng xuất khỏi tài khoản ' + (currentUser ? currentUser.fullName : '') + '?')) return;
+      apiCall('logoutUser', { token: authToken }).catch(() => {});
+      localStorage.removeItem('gs_auth_token_v3');
+      authToken = '';
+      currentUser = null;
+      showLoginScreen();
+      showToast('🚪 Đã đăng xuất');
+    }
+
+    function isOwner() { return currentUser && currentUser.role === 'OWNER_ADMIN'; }
+    function isContractorSup() { return currentUser && currentUser.role === 'CONTRACTOR_SUP'; }
+    function isSupervisor() { return isOwner() || isContractorSup(); }
+
+    function enterApp(user) {
+      currentUser = user;
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+
+      const pill = document.getElementById('userRolePill');
+      if (isOwner()) {
+        pill.className = 'role-pill role-owner';
+        pill.textContent = '🏛️ ' + user.fullName + ' (Chủ đầu tư)';
+      } else if (isContractorSup()) {
+        pill.className = 'role-pill role-contractor';
+        pill.textContent = '🔧 ' + user.fullName + ' (GS Nhà thầu)';
+      } else {
+        pill.className = 'role-pill role-crew';
+        pill.textContent = '👷 ' + user.fullName;
+      }
+
+      document.getElementById('doiSuaChua').value = user.fullName;
+      document.getElementById('modeSwitchWrap').classList.toggle('hidden', !isSupervisor());
+      document.getElementById('tabAdminBtnDesktop').classList.toggle('hidden', !isOwner());
+      document.getElementById('tabAdminBtnMob').classList.toggle('hidden', !isOwner());
+      document.getElementById('btnSaveAndApprove').textContent = isOwner() ? '✅ Lưu & Nghiệm thu CĐT' : '📤 Lưu & Trình CĐT';
+
+      if (isSupervisor()) {
+        switchMode('sup');
+      } else {
+        switchMode('crew');
+      }
+      loadData();
+    }
+
+    function openChangePwModal() {
+      document.getElementById('pw_old').value = '';
+      document.getElementById('pw_new').value = '';
+      document.getElementById('pw_confirm').value = '';
+      document.getElementById('pwModal').classList.remove('hidden');
+    }
+
+    function submitMyPassword() {
+      const o = document.getElementById('pw_old').value.trim();
+      const n = document.getElementById('pw_new').value.trim();
+      const c = document.getElementById('pw_confirm').value.trim();
+      if (!o || n.length < 4) { showToast('⚠️ Mật khẩu mới tối thiểu 4 ký tự'); return; }
+      if (n !== c) { showToast('⚠️ Mật khẩu nhập lại không khớp'); return; }
+      setLoading(true);
+      apiCall('changeMyPassword', { oldPassword: o, newPassword: n })
+        .then(res => {
+          setLoading(false);
+          if (res && res.success) {
+            document.getElementById('pwModal').classList.add('hidden');
+            showToast('🔑 Đã đổi mật khẩu thành công!');
+          } else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+        })
+        .catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+
+    /* ==================== HELPERS ==================== */
+    function updateNetBadge() {
+      const el = document.getElementById('netStatus');
+      if (!el) return;
+      el.textContent = navigator.onLine ? '🟢 Trực tuyến' : '🔴 Ngoại tuyến';
+      el.className = 'meta-pill ' + (navigator.onLine ? 'online' : 'offline');
+    }
+    function setLoading(on) { document.getElementById('loadingBar').classList.toggle('hidden', !on); }
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function fmtMoney(n) { return (Number(n) || 0).toLocaleString('vi-VN') + ' đ'; }
+    function driveThumb(url) {
+      const m = String(url || '').match(/\/d\/([a-zA-Z0-9_-]+)/);
+      return m ? ('https://lh3.googleusercontent.com/d/' + m[1] + '=w800') : url;
+    }
+    function driveFallback(img, url) {
+      const m = String(url || '').match(/\/d\/([a-zA-Z0-9_-]+)/);
+      if (m && !img.dataset.tried) { img.dataset.tried = '1'; img.src = 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w1000'; }
+    }
+    function statusBadgeClass(st) {
+      if (st === 'Đã duyệt') return 'b-approved';
+      if (st === 'Chờ CĐT duyệt') return 'b-wait-owner';
+      if (st === 'Yêu cầu làm lại') return 'b-redo';
+      if (st === 'Từ chối') return 'b-rejected';
+      return 'b-pending';
+    }
+    function statusCardClass(st) {
+      if (st === 'Đã duyệt') return 'st-approved';
+      if (st === 'Chờ CĐT duyệt') return 'st-wait-owner';
+      if (st === 'Yêu cầu làm lại') return 'st-redo';
+      if (st === 'Từ chối') return 'st-rejected';
+      return 'st-pending';
+    }
+    function isPendingContractor(st) { return st === 'Chờ nhà thầu duyệt' || st === 'Chờ duyệt'; }
+
+    function initGPS() {
+      const el = document.getElementById('gpsStatus');
+      if (!navigator.geolocation) { if (el) el.textContent = '📍 Không hỗ trợ GPS'; return; }
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          currentGps = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
+          if (el) el.textContent = '📍 GPS: ' + currentGps;
+          restampExistingPhotos();
+        },
+        () => { if (el) el.textContent = '📍 GPS chưa cấp quyền'; },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    function loadData() {
+      if (!authToken) return;
+      setLoading(true);
+      apiCall('getInitialData', {})
+        .then(data => {
+          setLoading(false);
+          if (!data || data.authenticated === false) {
+            localStorage.removeItem('gs_auth_token_v3');
+            authToken = '';
+            showLoginScreen();
+            showToast('⚠️ Phiên đăng nhập đã hết hạn');
+            return;
+          }
+          allRoutes = data.routes || [];
+          allRecords = data.records || [];
+          allBudget = data.budget || [];
+          allTasks = data.tasks || [];
+          allAudits = data.audits || [];
+          allAccounts = data.accounts || [];
+
+          renderRouteOptions();
+          renderCrewTasks();
+          renderCrewSentList();
+          populateMonthFilter();
+          if (isSupervisor()) renderSupervisor();
+          checkRepeatAlert();
+        })
+        .catch(err => {
+          setLoading(false);
+          showToast('⚠️ Lỗi đồng bộ: ' + err.message);
+        });
+    }
+
+    function switchMode(mode) {
+      const isCrewView = mode === 'crew';
+      document.getElementById('viewCrew').classList.toggle('hidden', !isCrewView);
+      document.getElementById('viewSup').classList.toggle('hidden', isCrewView);
+      document.getElementById('btnModeCrew').classList.toggle('active', isCrewView);
+      document.getElementById('btnModeSup').classList.toggle('active', !isCrewView);
+      document.getElementById('mobSupNav').classList.toggle('hidden', isCrewView || !isSupervisor());
+      if (!isCrewView && isSupervisor()) renderSupervisor();
+    }
+
+    /* ==================== CREW TABS & READ-ONLY TICKET VIEWER ==================== */
+    function switchCrewTab(t) {
+      activeCrewTab = t;
+      document.querySelectorAll('[data-crew]').forEach(b => b.classList.toggle('active', b.dataset.crew === t));
+      document.getElementById('crewTab_form').classList.toggle('hidden', t !== 'form');
+      document.getElementById('crewTab_sent').classList.toggle('hidden', t !== 'sent');
+      if (t === 'sent') renderCrewSentList();
+    }
+
+    function setCrewFilter(f) {
+      crewStatusFilter = f;
+      document.querySelectorAll('[data-cf]').forEach(b => {
+        b.classList.toggle('btn-primary', b.dataset.cf === f);
+        b.classList.toggle('btn-outline', b.dataset.cf !== f);
+      });
+      renderCrewSentList();
+    }
+
+    function renderCrewSentList() {
+      document.getElementById('crewSentBadge').textContent = allRecords.length;
+      const box = document.getElementById('crewSentList');
+      if (!box) return;
+      const q = (document.getElementById('crewSearch') ? document.getElementById('crewSearch').value : '').trim().toLowerCase();
+
+      const list = allRecords.filter(r => {
+        if (crewStatusFilter === 'PENDING' && !(isPendingContractor(r.trangThai) || r.trangThai === 'Chờ CĐT duyệt')) return false;
+        if (crewStatusFilter === 'REDO' && r.trangThai !== 'Yêu cầu làm lại') return false;
+        if (crewStatusFilter === 'APPROVED' && r.trangThai !== 'Đã duyệt') return false;
+        if (q) {
+          const hay = (r.maPhieu + ' ' + r.tenTuyen + ' ' + r.soCot + ' ' + r.doiSuaChua + ' ' + r.linhKienChinh).toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+      });
+
+      if (list.length === 0) {
+        box.innerHTML = '<div class="empty-state">Không có phiếu nào khớp bộ lọc.</div>';
+        return;
+      }
+
+      box.innerHTML = list.map(r => {
+        const cotTag = r.soCot + (r.canDen && r.canDen !== 'Đơn' ? ' (' + r.canDen + ')' : '');
+        const isRedo = r.trangThai === 'Yêu cầu làm lại';
+        return '<div class="ticket-item ' + statusCardClass(r.trangThai) + '" style="cursor:pointer;" onclick="openTicketDetailModal(\'' + esc(r.maPhieu) + '\')">' +
+          '<div class="ticket-top">' +
+            '<div><b>' + esc(r.maPhieu) + '</b> • <b style="color:var(--primary-dark);">' + esc(r.tenTuyen) + ' — Cột ' + esc(cotTag) + '</b> <span class="badge b-power">' + esc(r.congSuat) + '</span></div>' +
+            '<span class="badge ' + statusBadgeClass(r.trangThai) + '">' + esc(r.trangThai) + '</span>' +
+          '</div>' +
+          '<div class="ticket-meta"><span>🕒 ' + esc(r.thoiGian) + '</span><span>👷 ' + esc(r.doiSuaChua) + '</span><span>🔧 ' + esc(r.linhKienChinh) + '</span></div>' +
+          (r.ghiChuGiamSat ? '<div style="font-size:12.5px; color:#9a3412; background:#fff7ed; padding:6px 9px; border-radius:7px; margin-bottom:8px;">💬 ' + esc(r.ghiChuGiamSat) + '</div>' : '') +
+          '<div style="display:flex; justify-content:space-between; align-items:center;">' +
+            '<span style="font-size:12px; color:var(--muted);">' + ((r.anhTruoc || r.anhSau) ? '📷 Có ảnh hiện trường' : '📷 Không có ảnh') + '</span>' +
+            '<button class="btn ' + (isRedo ? 'btn-warning' : 'btn-outline') + ' btn-xs" onclick="event.stopPropagation(); openTicketDetailModal(\'' + esc(r.maPhieu) + '\')">' +
+              (isRedo ? '🔄 Xem & Bổ sung gửi lại' : '👁️ Xem chi tiết phiếu') +
+            '</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function openTicketDetailModal(maPhieu) {
+      const r = allRecords.find(x => x.maPhieu === maPhieu);
+      if (!r) return;
+      resubmitPhoto = { truoc: '', sau: '' };
+      const cotTag = r.soCot + (r.canDen && r.canDen !== 'Đơn' ? ' (' + r.canDen + ')' : '');
+
+      // Tiến trình duyệt 3 bước
+      const s1 = 'done';
+      let s2 = 'curr', s3 = '';
+      if (r.trangThai === 'Chờ CĐT duyệt') { s2 = 'done'; s3 = 'curr'; }
+      else if (r.trangThai === 'Đã duyệt') { s2 = 'done'; s3 = 'done'; }
+      else if (r.trangThai === 'Yêu cầu làm lại' || r.trangThai === 'Từ chối') { s2 = 'fail'; s3 = ''; }
+
+      const extras = [];
+      if (r.aptomat16 > 0) extras.push('Aptomat 16A: ' + r.aptomat16);
+      if (r.aptomat63 > 0) extras.push('Aptomat 63A: ' + r.aptomat63);
+      if (r.ghip > 0) extras.push('Ghíp: ' + r.ghip);
+      if (r.dayDien > 0) extras.push('Dây điện: ' + r.dayDien + 'm');
+
+      let photosHtml = '';
+      if (r.anhTruoc) {
+        photosHtml += '<div class="thumb-card"><img class="thumb-img" style="width:180px;height:130px;" src="' + esc(driveThumb(r.anhTruoc)) + '" onerror="driveFallback(this,\'' + esc(r.anhTruoc) + '\')" onclick="openImgModal(this.src,\'Ảnh TRƯỚC - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhTruoc) + '\')"><span class="thumb-tag">TRƯỚC SỬA</span></div>';
+      }
+      if (r.anhSau) {
+        photosHtml += '<div class="thumb-card"><img class="thumb-img" style="width:180px;height:130px;" src="' + esc(driveThumb(r.anhSau)) + '" onerror="driveFallback(this,\'' + esc(r.anhSau) + '\')" onclick="openImgModal(this.src,\'Ảnh SAU - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhSau) + '\')"><span class="thumb-tag">SAU SỬA</span></div>';
+      }
+
+      const redoSection = r.trangThai === 'Yêu cầu làm lại'
+        ? '<div class="card" style="margin-top:14px; background:#fffbeb; border:1.5px solid #f59e0b;">' +
+            '<b style="color:#92400e;">🔄 Bổ sung ảnh / Giải trình theo yêu cầu Giám sát</b>' +
+            '<div class="grid-2" style="margin-top:10px;">' +
+              '<div><label>Cập nhật ảnh TRƯỚC (nếu cần)</label><input type="file" accept="image/*" capture="environment" onchange="handleResubmitPhoto(this,\'truoc\')"></div>' +
+              '<div><label>Cập nhật ảnh SAU (nếu cần)</label><input type="file" accept="image/*" capture="environment" onchange="handleResubmitPhoto(this,\'sau\')"></div>' +
+            '</div>' +
+            '<div style="margin-top:10px;"><label>Nội dung giải trình bổ sung *</label><input type="text" id="resub_note" placeholder="VD: Đã chụp lại rõ số cột 8P và ảnh đèn sáng..."></div>' +
+            '<button class="btn btn-warning btn-block" style="margin-top:10px;" onclick="submitCrewResubmit(\'' + esc(r.maPhieu) + '\')">📤 Gửi lại phiếu cho Giám sát</button>' +
+          '</div>'
+        : '<div class="alert alert-info" style="margin-top:12px;">🔒 Chế độ xem chi tiết (Chỉ đọc — Đội sửa chữa không thể xóa hoặc tự phê duyệt phiếu đã gửi).</div>';
+
+      document.getElementById('detailTitle').textContent = '👁️ Chi tiết phiếu ' + r.maPhieu;
+      document.getElementById('detailBody').innerHTML =
+        '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">' +
+          '<div style="font-size:16px; font-weight:800; color:var(--primary-dark);">' + esc(r.tenTuyen) + ' — Cột ' + esc(cotTag) + '</div>' +
+          '<span class="badge ' + statusBadgeClass(r.trangThai) + '">' + esc(r.trangThai) + '</span>' +
+        '</div>' +
+        '<div class="stepper">' +
+          '<div class="step-node ' + s1 + '"><div class="dot-s">1</div>Đội gửi phiếu</div>' +
+          '<div class="step-node ' + s2 + '"><div class="dot-s">2</div>GS Nhà thầu</div>' +
+          '<div class="step-node ' + s3 + '"><div class="dot-s">3</div>Nghiệm thu CĐT</div>' +
+        '</div>' +
+        '<div class="grid-2" style="font-size:13px; background:#f8fafc; padding:12px; border-radius:10px; border:1px solid var(--border);">' +
+          '<div><b>Thời gian:</b> ' + esc(r.thoiGian) + '</div>' +
+          '<div><b>Đội thực hiện:</b> ' + esc(r.doiSuaChua) + '</div>' +
+          '<div><b>Phân hệ / CS:</b> ' + esc(r.phanHe) + ' (' + esc(r.congSuat) + ')</div>' +
+          '<div><b>Tọa độ GPS:</b> ' + (r.gps ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(r.gps) + '" target="_blank">' + esc(r.gps) + ' ↗</a>' : 'Chưa có') + '</div>' +
+          '<div style="grid-column:1/-1;"><b>Vật tư / Linh kiện:</b> ' + esc(r.linhKienChinh) + (r.toHopDuToan ? ' → <b>[' + esc(r.toHopDuToan) + ']</b>' : '') + '</div>' +
+          (extras.length ? '<div style="grid-column:1/-1;"><b>Phụ kiện cột:</b> ' + esc(extras.join(' | ')) + '</div>' : '') +
+          (r.coPhatSinh ? '<div style="grid-column:1/-1; color:#9a3412;"><b>⚠️ Phát sinh:</b> ' + esc(r.noiDungPhatSinh) + ' (' + esc(r.slPhatSinh) + ') ' + esc(r.ghiChuPhatSinh) + '</div>' : '') +
+          (r.ghiChuGiamSat ? '<div style="grid-column:1/-1; color:#1e3a8a;"><b>💬 Lịch sử duyệt & Ghi chú:</b> ' + esc(r.ghiChuGiamSat) + '</div>' : '') +
+        '</div>' +
+        '<div style="margin-top:12px;"><label>Ảnh hiện trường (Bấm vào ảnh để phóng to)</label>' +
+          (photosHtml ? '<div class="thumb-row">' + photosHtml + '</div>' : '<div class="empty-state" style="padding:14px;">Phiếu này không có ảnh đính kèm.</div>') +
+        '</div>' +
+        redoSection;
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function handleResubmitPhoto(input, which) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 1100;
+          let w = img.width, h = img.height;
+          if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
+          const barH = Math.max(46, Math.round(h * 0.08));
+          ctx.fillStyle = 'rgba(15,23,42,0.78)'; ctx.fillRect(0, h - barH, w, barH);
+          ctx.fillStyle = '#fde047'; ctx.font = 'bold 16px Arial';
+          ctx.fillText('[BỔ SUNG ' + which.toUpperCase() + '] ' + new Date().toLocaleString('vi-VN') + ' | GPS: ' + (currentGps || 'N/A'), 12, h - 14);
+          resubmitPhoto[which] = c.toDataURL('image/jpeg', 0.78);
+          showToast('📷 Đã nén xong ảnh bổ sung');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function submitCrewResubmit(maPhieu) {
+      const note = document.getElementById('resub_note').value.trim();
+      if (!note && !resubmitPhoto.truoc && !resubmitPhoto.sau) {
+        showToast('⚠️ Vui lòng nhập giải trình hoặc chọn ảnh bổ sung');
+        return;
+      }
+      setLoading(true);
+      apiCall('resubmitCrewTicket', {
+        maPhieu: maPhieu,
+        ghiChuBoSung: note,
+        anhTruocBase64: resubmitPhoto.truoc,
+        anhSauBase64: resubmitPhoto.sau
+      }).then(res => {
+        setLoading(false);
+        if (res && res.success) {
+          document.getElementById('detailModal').classList.add('hidden');
+          showToast('✅ Đã gửi lại phiếu ' + maPhieu + ' cho Giám sát kiểm tra!');
+          loadData();
+        } else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+
+    /* ==================== CREW FORM LOGIC ==================== */
+    function onPhanHeChange() {
+      const ph = document.getElementById('phanHe').value;
+      const isCaoAp = ph === 'Chiếu sáng cao áp';
+      const showArm = (ph === 'Chiếu sáng cao áp' || ph === 'Chiếu sáng LED');
+      document.getElementById('boxCaoAp').classList.toggle('hidden', !isCaoAp);
+      document.getElementById('boxLedOther').classList.toggle('hidden', isCaoAp);
+      document.getElementById('armSelectorWrap').classList.toggle('hidden', !showArm);
+      document.getElementById('lblSoCot').textContent = ph === 'Tín hiệu giao thông' ? 'Vị trí tủ / Cột đèn tín hiệu *' : (ph === 'Đèn trang trí' ? 'Vị trí cụm / Cột trang trí *' : 'Số cột / Vị trí tủ *');
+      if (!showArm) selectArm('Đơn');
+      renderRouteOptions(); updateToHopPreview(); checkWattageMismatch();
+    }
+
+    function renderRouteOptions() {
+      const ph = document.getElementById('phanHe').value;
+      const q = document.getElementById('routeSearch').value.trim().toLowerCase();
+      const sel = document.getElementById('tenTuyen');
+      const prevVal = sel.value;
+      const activeRoutes = allRoutes.filter(r => r.trangThai !== 'Đã bàn giao' && r.trangThai !== 'Tạm dừng');
+      const filtered = activeRoutes.filter(r => r.phanHe === ph && (!q || r.tenTuyen.toLowerCase().indexOf(q) !== -1 || r.maTuyen.toLowerCase().indexOf(q) !== -1));
+
+      sel.innerHTML = '';
+      filtered.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r.tenTuyen; opt.dataset.cs = r.congSuat;
+        opt.textContent = r.tenTuyen + (r.congSuat ? ' (' + r.congSuat + ')' : '');
+        sel.appendChild(opt);
+      });
+      const extraOpt = document.createElement('option');
+      extraOpt.value = '__OTHER__'; extraOpt.dataset.cs = 'Khác';
+      extraOpt.textContent = '+ Tuyến khác (ghi ở mục Phát sinh)';
+      sel.appendChild(extraOpt);
+      if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
+      onRouteChange();
+    }
+
+    function onRouteChange() {
+      const sel = document.getElementById('tenTuyen');
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt) return;
+      if (opt.value === '__OTHER__') {
+        const chk = document.getElementById('chkPhatSinh');
+        if (!chk.checked) { chk.checked = true; togglePhatSinh(); }
+      }
+      const cs = opt.dataset.cs || '250W';
+      const csSel = document.getElementById('congSuat');
+      if (Array.from(csSel.options).some(o => o.value === cs)) csSel.value = cs;
+      if (cs === 'LED 150W') document.getElementById('thietBiLedKhac').value = 'Bóng LED 150W';
+      else if (cs === 'LED 120W') document.getElementById('thietBiLedKhac').value = 'Bóng LED 120W';
+      else if (cs === 'LED 8W') document.getElementById('thietBiLedKhac').value = 'Bóng LED 8W trang trí';
+      else if (cs === 'Nguồn 12V') document.getElementById('thietBiLedKhac').value = 'Nguồn LED 12V trang trí';
+      else if (cs === 'THGT') document.getElementById('thietBiLedKhac').value = 'Bộ đèn tín hiệu giao thông (Đỏ/Vàng/Xanh)';
+      updateToHopPreview(); checkRepeatAlert(); checkWattageMismatch(); restampExistingPhotos();
+    }
+
+    function onPowerChange() { updateToHopPreview(); checkWattageMismatch(); }
+    function onPoleOrArmChange() { checkRepeatAlert(); restampExistingPhotos(); }
+    function selectArm(arm) {
+      selectedArm = arm;
+      document.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.arm === arm));
+      onPoleOrArmChange();
+    }
+
+    function checkWattageMismatch() {
+      const box = document.getElementById('mismatchAlertBox');
+      const ph = document.getElementById('phanHe').value;
+      const routeName = document.getElementById('tenTuyen').value || '';
+      const cs = document.getElementById('congSuat').value || '';
+      const ledItem = document.getElementById('thietBiLedKhac').value || '';
+      let msg = '';
+      if (ph === 'Chiếu sáng LED') {
+        if ((cs === 'LED 120W' || routeName.indexOf('120W') !== -1) && ledItem.indexOf('150W') !== -1) msg = '⚠️ Cảnh báo lệch công suất: Tuyến chuẩn <b>LED 120W</b> nhưng đang chọn <b>Bóng LED 150W</b>.';
+        else if ((cs === 'LED 150W' || routeName.indexOf('150W') !== -1) && ledItem.indexOf('120W') !== -1) msg = '⚠️ Cảnh báo lệch công suất: Tuyến chuẩn <b>LED 150W</b> nhưng đang chọn <b>Bóng LED 120W</b>.';
+      }
+      if (msg) { box.innerHTML = msg; box.classList.remove('hidden'); } else box.classList.add('hidden');
+    }
+
+    function checkRepeatAlert() {
+      const box = document.getElementById('repeatAlertBox');
+      const tuyen = document.getElementById('tenTuyen').value;
+      const cot = document.getElementById('soCot').value.trim();
+      if (!tuyen || tuyen === '__OTHER__' || !cot) { box.classList.add('hidden'); return; }
+      const cotLabel = selectedArm === 'Đơn' ? cot : (cot + selectedArm);
+      const targetId = (tuyen + ' | Cột ' + cotLabel).toUpperCase();
+      const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+      const matches = allRecords.filter(r => {
+        if (String(r.maDiemDen || '').toUpperCase() !== targetId) return false;
+        const m = String(r.thoiGian || '').match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/);
+        if (!m) return true;
+        return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5])).getTime() >= cutoff;
+      });
+      if (matches.length > 0) {
+        const l = matches[0];
+        box.innerHTML = '🚨 <b>CẢNH BÁO LẶP LỖI 90 NGÀY:</b> Vị trí <b>' + esc(tuyen) + ' — Cột ' + esc(cotLabel) + '</b> đã sửa <b>' + matches.length + ' lần</b> (gần nhất: ' + esc(l.thoiGian) + ' • ' + esc(l.linhKienChinh) + ').';
+        box.classList.remove('hidden');
+      } else box.classList.add('hidden');
+    }
+
+    function syncChip(chk) { chk.closest('.check-chip').classList.toggle('checked', chk.checked); updateToHopPreview(); }
+    function toggleFullSet() {
+      const ids = ['chkBong', 'chkChanLuu', 'chkKichMoi'];
+      const allOn = ids.every(id => document.getElementById(id).checked);
+      ids.forEach(id => { const el = document.getElementById(id); el.checked = !allOn; el.closest('.check-chip').classList.toggle('checked', el.checked); });
+      if (!allOn) { document.getElementById('chkTanDung').checked = false; document.getElementById('tanDungDetail').classList.add('hidden'); }
+      updateToHopPreview();
+    }
+    function toggleTanDung() { document.getElementById('tanDungDetail').classList.toggle('hidden', !document.getElementById('chkTanDung').checked); updateToHopPreview(); }
+    function togglePhatSinh() { document.getElementById('phatSinhBox').classList.toggle('hidden', !document.getElementById('chkPhatSinh').checked); }
+
+    function updateToHopPreview() {
+      const el = document.getElementById('toHopPreview');
+      const cs = document.getElementById('congSuat').value;
+      if (document.getElementById('chkTanDung').checked) {
+        el.innerHTML = '♻️ <b>Tổ hợp dự toán:</b> Bộ chao / TB tận dụng (' + esc(cs) + ')';
+        return;
+      }
+      const b = document.getElementById('chkBong').checked, cl = document.getElementById('chkChanLuu').checked,
+        k = document.getElementById('chkKichMoi').checked, dui = document.getElementById('chkDuiDen').checked, chao = document.getElementById('chkBoChao').checked;
+      let label = 'Chưa chọn linh kiện';
+      if (b && k && cl) label = 'Bóng, kích mồi, chấn lưu';
+      else if (b && dui && cl) label = 'Bóng, đui cao áp, chấn lưu';
+      else if (b && cl) label = 'Bóng, Chấn lưu';
+      else if (b && k) label = 'Bóng, kích mồi';
+      else if (b && dui) label = 'Bóng, đui đèn cao áp';
+      else if (cl && k) label = 'Chấn lưu, kích mồi';
+      else if (cl && !b && !k && !dui) label = 'Chấn lưu';
+      else if (b && !cl && !k && !dui) label = 'Bóng đơn';
+      else if (k && !b && !cl && !dui) label = 'Kích mồi';
+      else if (chao) label = 'Bộ chao / TB tận dụng';
+      el.innerHTML = '📋 <b>Tổ hợp dự toán tự động khớp (' + esc(cs) + '):</b> ' + esc(label);
+    }
+
+    function handlePhoto(input, which) {
+      const file = input.files && input.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 1150; let w = img.width, h = img.height;
+          if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          rawPhoto[which] = c.toDataURL('image/jpeg', 0.85);
+          stampWatermarkAndPreview(which);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function stampWatermarkAndPreview(which) {
+      if (!rawPhoto[which]) return;
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+        const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+        const tuyenVal = document.getElementById('tenTuyen').value;
+        const tuyen = tuyenVal === '__OTHER__' ? (document.getElementById('noiDungPhatSinh').value || 'Tuyến phát sinh') : (tuyenVal || 'Chưa chọn tuyến');
+        const cot = document.getElementById('soCot').value.trim() || '?';
+        const cotTag = selectedArm === 'Đơn' ? cot : (cot + selectedArm);
+        const barH = Math.max(54, Math.round(c.height * 0.085));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)'; ctx.fillRect(0, c.height - barH, c.width, barH);
+        const fs = Math.max(15, Math.round(c.width * 0.02));
+        ctx.fillStyle = '#fde047'; ctx.font = 'bold ' + fs + 'px Arial';
+        ctx.fillText((which === 'truoc' ? '[TRƯỚC SỬA] ' : '[SAU SỬA] ') + tuyen + ' — Cột ' + cotTag, 14, c.height - barH + fs + 6);
+        ctx.fillStyle = '#ffffff'; ctx.font = Math.round(fs * 0.85) + 'px Arial';
+        ctx.fillText('🕒 ' + new Date().toLocaleString('vi-VN') + '  |  📍 GPS: ' + (currentGps || 'Chưa cấp quyền'), 14, c.height - 10);
+
+        photoData[which] = c.toDataURL('image/jpeg', 0.76);
+        const prev = document.getElementById(which === 'truoc' ? 'prevTruoc' : 'prevSau');
+        prev.src = photoData[which]; prev.style.display = 'block';
+        document.getElementById(which === 'truoc' ? 'boxPhotoTruoc' : 'boxPhotoSau').classList.add('has-photo');
+        document.getElementById(which === 'truoc' ? 'btnDelTruoc' : 'btnDelSau').classList.remove('hidden');
+      };
+      img.src = rawPhoto[which];
+    }
+
+    function restampExistingPhotos() { if (rawPhoto.truoc) stampWatermarkAndPreview('truoc'); if (rawPhoto.sau) stampWatermarkAndPreview('sau'); }
+    function clearPhoto(which) {
+      rawPhoto[which] = ''; photoData[which] = '';
+      const prev = document.getElementById(which === 'truoc' ? 'prevTruoc' : 'prevSau');
+      prev.src = ''; prev.style.display = 'none';
+      document.getElementById(which === 'truoc' ? 'fileTruoc' : 'fileSau').value = '';
+      document.getElementById(which === 'truoc' ? 'boxPhotoTruoc' : 'boxPhotoSau').classList.remove('has-photo');
+      document.getElementById(which === 'truoc' ? 'btnDelTruoc' : 'btnDelSau').classList.add('hidden');
+    }
+    function openImgModal(src, caption, driveUrl) {
+      document.getElementById('modalImg').src = src;
+      document.getElementById('modalCaption').textContent = caption || 'Ảnh hiện trường';
+      document.getElementById('modalDriveLink').innerHTML = driveUrl ? '<a href="' + esc(driveUrl) + '" target="_blank" class="btn btn-outline btn-sm">🔗 Mở ảnh gốc Google Drive</a>' : '';
+      document.getElementById('imgModal').classList.remove('hidden');
+    }
+
+    function buildCrewPayload() {
+      const tuyenVal = document.getElementById('tenTuyen').value;
+      return {
+        doiSuaChua: document.getElementById('doiSuaChua').value.trim(),
+        phanHe: document.getElementById('phanHe').value,
+        tenTuyen: tuyenVal === '__OTHER__' ? ('Tuyến khác: ' + (document.getElementById('noiDungPhatSinh').value.trim() || 'Phát sinh')) : tuyenVal,
+        congSuat: document.getElementById('congSuat').value,
+        soCot: document.getElementById('soCot').value.trim(),
+        canDen: selectedArm,
+        bong: document.getElementById('chkBong').checked, chanLuu: document.getElementById('chkChanLuu').checked,
+        kichMoi: document.getElementById('chkKichMoi').checked, duiDen: document.getElementById('chkDuiDen').checked,
+        boChao: document.getElementById('chkBoChao').checked, suDungTanDung: document.getElementById('chkTanDung').checked,
+        maTanDung: document.getElementById('maTanDung').value,
+        aptomat16: Number(document.getElementById('aptomat16').value) || 0, aptomat63: Number(document.getElementById('aptomat63').value) || 0,
+        ghip: Number(document.getElementById('ghip').value) || 0, dayDien: Number(document.getElementById('dayDien').value) || 0,
+        thietBiLedKhac: document.getElementById('thietBiLedKhac').value, slLedKhac: Number(document.getElementById('slLedKhac').value) || 1,
+        nguonDuToan: document.getElementById('nguonDuToan').value,
+        coPhatSinh: document.getElementById('chkPhatSinh').checked,
+        noiDungPhatSinh: document.getElementById('noiDungPhatSinh').value.trim(),
+        slPhatSinh: document.getElementById('slPhatSinh').value.trim(),
+        ghiChuPhatSinh: document.getElementById('ghiChuPhatSinh').value.trim(),
+        gps: currentGps, anhTruocBase64: photoData.truoc, anhSauBase64: photoData.sau, linkedTaskId: linkedTaskId
+      };
+    }
+
+    function submitForm() {
+      const p = buildCrewPayload();
+      if (!p.doiSuaChua) { showToast('⚠️ Nhập tên Đội / Kỹ thuật viên'); return; }
+      if (!p.soCot) { showToast('⚠️ Nhập Số cột / Vị trí'); return; }
+      if (p.phanHe === 'Chiếu sáng cao áp') {
+        const hasAny = p.bong || p.chanLuu || p.kichMoi || p.duiDen || p.boChao || p.suDungTanDung || p.aptomat16 > 0 || p.aptomat63 > 0 || p.ghip > 0 || p.dayDien > 0 || p.coPhatSinh;
+        if (!hasAny) { showToast('⚠️ Chọn ít nhất 1 linh kiện hoặc phụ kiện/phát sinh'); return; }
+      }
+      if (!p.anhTruocBase64 && !p.anhSauBase64 && !confirm('Phiếu chưa có ảnh hiện trường. Vẫn gửi?')) return;
+
+      if (!navigator.onLine) { saveDraftObject(p); resetCrewForm(); showToast('💾 Mất mạng — đã lưu tạm vào máy!'); return; }
+      const btn = document.getElementById('btnSubmit'); btn.disabled = true; btn.textContent = '⏳ Đang gửi...'; setLoading(true);
+      apiCall('submitTicket', p)
+        .then(res => {
+          setLoading(false); btn.disabled = false; btn.textContent = '📤 Gửi phiếu báo cáo sửa chữa';
+          if (res && res.success) { showToast('✅ Đã gửi phiếu ' + res.maPhieu + '!'); resetCrewForm(); loadData(); }
+          else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+        })
+        .catch(err => {
+          setLoading(false); btn.disabled = false; btn.textContent = '📤 Gửi phiếu báo cáo sửa chữa';
+          if (confirm('Lỗi mạng (' + err.message + '). Lưu tạm phiếu vào máy?')) { saveDraftObject(p); resetCrewForm(); }
+        });
+    }
+
+    function resetCrewForm() {
+      document.getElementById('soCot').value = ''; selectArm('Đơn');
+      ['chkBong', 'chkChanLuu', 'chkKichMoi', 'chkDuiDen', 'chkBoChao'].forEach(id => { const el = document.getElementById(id); el.checked = false; el.closest('.check-chip').classList.remove('checked'); });
+      document.getElementById('chkTanDung').checked = false; document.getElementById('tanDungDetail').classList.add('hidden');
+      document.getElementById('aptomat16').value = 0; document.getElementById('aptomat63').value = 0; document.getElementById('ghip').value = 0; document.getElementById('dayDien').value = 0;
+      document.getElementById('chkPhatSinh').checked = false; document.getElementById('phatSinhBox').classList.add('hidden');
+      document.getElementById('noiDungPhatSinh').value = ''; document.getElementById('slPhatSinh').value = ''; document.getElementById('ghiChuPhatSinh').value = '';
+      clearPhoto('truoc'); clearPhoto('sau'); clearLinkedTask();
+      document.getElementById('repeatAlertBox').classList.add('hidden'); updateToHopPreview();
+    }
+
+    /* ==================== OFFLINE DRAFTS & ASSIGNED TASKS ==================== */
+    function getDrafts() { try { return JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '[]'); } catch (e) { return []; } }
+    function saveDraftObject(p) {
+      const list = getDrafts(); list.unshift({ savedAt: new Date().toLocaleString('vi-VN'), payload: p });
+      try { localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(list)); }
+      catch (e) { list[0].payload.anhTruocBase64 = ''; list[0].payload.anhSauBase64 = ''; localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(list)); }
+      renderOfflineDrafts();
+    }
+    function saveCurrentAsDraft() { const p = buildCrewPayload(); if (!p.soCot) { showToast('⚠️ Nhập ít nhất Số cột'); return; } saveDraftObject(p); resetCrewForm(); showToast('💾 Đã lưu nháp!'); }
+    function renderOfflineDrafts() {
+      const list = getDrafts(), card = document.getElementById('offlineDraftCard'), badge = document.getElementById('draftBadge');
+      if (!card) return;
+      if (!list.length) { card.classList.add('hidden'); if (badge) badge.classList.add('hidden'); return; }
+      card.classList.remove('hidden'); if (badge) { badge.classList.remove('hidden'); badge.textContent = '💾 ' + list.length + ' nháp'; }
+      document.getElementById('offlineDraftList').innerHTML = list.map((d, idx) =>
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; background:#fff; border-radius:8px; margin-bottom:6px; border:1px solid #fde68a; flex-wrap:wrap;">' +
+        '<div><b>' + esc(d.payload.tenTuyen) + ' — Cột ' + esc(d.payload.soCot) + '</b> <span style="font-size:12px;color:#64748b;">(' + esc(d.savedAt) + ')</span></div>' +
+        '<div style="display:flex;gap:6px;"><button class="btn btn-primary btn-xs" onclick="syncOneDraft(' + idx + ')">📤 Gửi</button><button class="btn btn-outline btn-xs" onclick="deleteDraft(' + idx + ')">✕</button></div></div>'
+      ).join('');
+    }
+    function scrollToDrafts() { switchMode('crew'); switchCrewTab('form'); document.getElementById('offlineDraftCard').scrollIntoView({ behavior: 'smooth' }); }
+    function deleteDraft(idx) { const list = getDrafts(); list.splice(idx, 1); localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(list)); renderOfflineDrafts(); }
+    function syncOneDraft(idx) {
+      const list = getDrafts(); if (!list[idx]) return; setLoading(true);
+      apiCall('submitTicket', list[idx].payload).then(res => {
+        setLoading(false); if (res && res.success) { deleteDraft(idx); showToast('✅ Đã đồng bộ ' + res.maPhieu); loadData(); }
+      }).catch(err => { setLoading(false); showToast('⚠️ ' + err.message); });
+    }
+    function syncAllDrafts() { if (getDrafts().length) syncOneDraft(0); }
+
+    function renderCrewTasks() {
+      const openTasks = allTasks.filter(t => t.trangThai === 'Chờ xử lý');
+      const card = document.getElementById('crewTasksCard');
+      if (!openTasks.length) { card.classList.add('hidden'); return; }
+      card.classList.remove('hidden');
+      document.getElementById('crewTaskCount').textContent = openTasks.length;
+      document.getElementById('crewTasksList').innerHTML = openTasks.map(t =>
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; margin-bottom:8px;">' +
+        '<div><span class="badge ' + (t.mucDo === 'Khẩn cấp' ? 'b-urgent' : 'b-normal') + '">' + esc(t.mucDo) + '</span> <b>' + esc(t.maViec) + ' • ' + esc(t.tenTuyen) + ' — Cột ' + esc(t.soCot) + '</b><div style="font-size:12px;color:#7f1d1d;">📝 ' + esc(t.noiDung) + ' • ⏰ Hạn: ' + esc(t.hanXuLy) + '</div></div>' +
+        '<button class="btn btn-danger btn-sm" onclick="acceptTask(\'' + esc(t.maViec) + '\')">⚡ Nhận xử lý</button></div>'
+      ).join('');
+    }
+    function acceptTask(maViec) {
+      const t = allTasks.find(x => x.maViec === maViec); if (!t) return;
+      linkedTaskId = t.maViec;
+      document.getElementById('phanHe').value = t.phanHe || 'Chiếu sáng cao áp'; onPhanHeChange();
+      document.getElementById('routeSearch').value = ''; renderRouteOptions();
+      const sel = document.getElementById('tenTuyen');
+      if (Array.from(sel.options).some(o => o.value === t.tenTuyen)) { sel.value = t.tenTuyen; onRouteChange(); }
+      if (t.congSuat) document.getElementById('congSuat').value = t.congSuat;
+      document.getElementById('soCot').value = t.soCot || ''; selectArm(t.canDen || 'Đơn');
+      document.getElementById('linkedTaskText').innerHTML = '📌 Đang xử lý lệnh <b>' + esc(t.maViec) + '</b>: ' + esc(t.tenTuyen) + ' — Cột ' + esc(t.soCot);
+      document.getElementById('linkedTaskBanner').classList.remove('hidden');
+      switchCrewTab('form');
+    }
+    function clearLinkedTask() { linkedTaskId = ''; document.getElementById('linkedTaskBanner').classList.add('hidden'); }
+
+    /* ==================== SUPERVISOR CORE ==================== */
+    function populateMonthFilter() {
+      const sel = document.getElementById('filterMonth');
+      const cur = sel.value || 'ALL';
+      const months = Array.from(new Set(allRecords.map(r => r.thangNam).filter(Boolean))).sort().reverse();
+      sel.innerHTML = '<option value="ALL">Tất cả các tháng</option>';
+      months.forEach(m => { const opt = document.createElement('option'); opt.value = m; opt.textContent = 'Tháng ' + m; sel.appendChild(opt); });
+      if (Array.from(sel.options).some(o => o.value === cur)) sel.value = cur;
+    }
+
+    function getFilteredRecords(ignoreStatus) {
+      const m = document.getElementById('filterMonth').value;
+      const ph = document.getElementById('filterPhanHe').value;
+      const st = document.getElementById('filterStatus').value;
+      const q = (document.getElementById('supSearch').value || '').trim().toLowerCase();
+      return allRecords.filter(r => {
+        if (m !== 'ALL' && r.thangNam !== m) return false;
+        if (ph !== 'ALL' && r.phanHe !== ph) return false;
+        if (q && (r.maPhieu + ' ' + r.tenTuyen + ' ' + r.soCot + ' ' + r.doiSuaChua + ' ' + r.linhKienChinh + ' ' + r.noiDungPhatSinh).toLowerCase().indexOf(q) === -1) return false;
+        if (!ignoreStatus) {
+          if (st === 'WAIT_CONTRACTOR') return isPendingContractor(r.trangThai);
+          if (st === 'PHAT_SINH') return r.coPhatSinh;
+          if (st === 'LAP_LOI') return !!r.canhBaoLapLoi;
+          if (st !== 'ALL' && r.trangThai !== st) return false;
+        }
+        return true;
+      });
+    }
+
+    function quickFilterStatus(st) { document.getElementById('filterStatus').value = st; switchSupTab('log'); }
+
+    function estimateRecordCost(r) {
+      if (!isOwner()) return 0;
+      const match = allBudget.find(b => b.trangThai !== 'Tạm dừng' && (r.phanHe === 'Chiếu sáng cao áp' ? (b.congSuat === r.congSuat && b.tenHangMuc === r.toHopDuToan) : (b.tenHangMuc === r.thietBiLedKhac || b.congSuat === r.congSuat)));
+      return match ? ((r.phanHe === 'Chiếu sáng cao áp' ? 1 : (r.slLedKhac || 1)) * (Number(match.donGia) || 0)) : 0;
+    }
+
+    function switchSupTab(tab) {
+      if (tab === 'admin' && !isOwner()) { showToast('🔒 Chỉ Giám sát Chủ đầu tư mới vào được Quản trị'); return; }
+      activeSupTab = tab;
+      document.querySelectorAll('#supSubtabsDesktop .subtab').forEach(b => b.classList.toggle('active', b.dataset.sub === tab));
+      document.querySelectorAll('#mobSupNav .mob-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.sub === tab));
+      ['log', 'analytics', 'vattu', 'dutoan', 'tasks', 'admin'].forEach(t => document.getElementById('supTab_' + t).classList.toggle('hidden', t !== tab));
+      renderSupervisor();
+    }
+
+    function renderSupervisor() {
+      if (!isSupervisor()) return;
+      const basePeriod = getFilteredRecords(true);
+      const filtered = getFilteredRecords(false);
+      const approvedInPeriod = basePeriod.filter(r => r.trangThai === 'Đã duyệt');
+      const waitNT = basePeriod.filter(r => isPendingContractor(r.trangThai)).length;
+      const waitOwner = basePeriod.filter(r => r.trangThai === 'Chờ CĐT duyệt').length;
+      const repeatCount = basePeriod.filter(r => r.canhBaoLapLoi).length;
+      const extraCount = basePeriod.filter(r => r.coPhatSinh).length;
+      const estVnd = approvedInPeriod.reduce((s, r) => s + estimateRecordCost(r), 0);
+
+      document.getElementById('kpiBox').innerHTML =
+        '<div class="kpi" onclick="quickFilterStatus(\'WAIT_CONTRACTOR\')">' +
+          '<div class="k-top"><span>Chờ Nhà thầu kiểm tra</span><span>🔧</span></div>' +
+          '<div class="val" style="color:var(--warning);">' + waitNT + '</div>' +
+          '<div class="sub">Bước 1: Tiền kiểm hiện trường</div>' +
+        '</div>' +
+        '<div class="kpi k-warn" onclick="quickFilterStatus(\'Chờ CĐT duyệt\')">' +
+          '<div class="k-top"><span>Chờ Chủ đầu tư duyệt</span><span>🏛️</span></div>' +
+          '<div class="val" style="color:var(--primary);">' + waitOwner + '</div>' +
+          '<div class="sub">Bước 2: Trình nghiệm thu cuối</div>' +
+        '</div>' +
+        '<div class="kpi k-ok" onclick="quickFilterStatus(\'Đã duyệt\')">' +
+          '<div class="k-top"><span>Đã nghiệm thu CĐT</span><span>✅</span></div>' +
+          '<div class="val" style="color:var(--success);">' + approvedInPeriod.length + '</div>' +
+          '<div class="sub">' + (isOwner() ? ('Ước tính: <b>' + fmtMoney(estVnd) + '</b>') : ('Tổng trong kỳ: ' + basePeriod.length + ' phiếu')) + '</div>' +
+        '</div>' +
+        '<div class="kpi k-danger" onclick="quickFilterStatus(\'LAP_LOI\')">' +
+          '<div class="k-top"><span>Lặp lỗi / Phát sinh</span><span>🔥</span></div>' +
+          '<div class="val" style="color:var(--danger);">' + repeatCount + ' / ' + extraCount + '</div>' +
+          '<div class="sub">Bấm lọc kiểm tra nóng</div>' +
+        '</div>';
+
+      if (activeSupTab === 'log') renderSupLog(filtered);
+      else if (activeSupTab === 'analytics') renderSupAnalytics(basePeriod);
+      else if (activeSupTab === 'vattu') renderSupVatTu(approvedInPeriod);
+      else if (activeSupTab === 'dutoan') renderSupDuToan(approvedInPeriod);
+      else if (activeSupTab === 'tasks') renderSupTasks();
+      else if (activeSupTab === 'admin' && isOwner()) renderSupAdmin();
+    }
+
+    /* ==================== SUB-TAB 1: DUYỆT 2 BƯỚC ==================== */
+    function renderSupLog(list) {
+      const box = document.getElementById('supTab_log');
+      if (!list.length) { box.innerHTML = '<div class="empty-state">Không có phiếu nào khớp bộ lọc.</div>'; return; }
+
+      const actionable = list.filter(r => isOwner() ? (r.trangThai !== 'Đã duyệt') : isPendingContractor(r.trangThai));
+      const checkedCount = actionable.filter(r => selectedTicketIds[r.maPhieu]).length;
+
+      let html = '';
+      if (actionable.length > 0) {
+        html += '<div class="card" style="padding:10px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#f8fafc;">' +
+          '<label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer;">' +
+          '<input type="checkbox" ' + (checkedCount === actionable.length ? 'checked' : '') + ' onchange="toggleSelectAllActionable(this.checked)" style="width:17px;height:17px;">' +
+          '<span>Chọn tất cả phiếu chờ xử lý (' + actionable.length + ')</span></label>' +
+          (checkedCount > 0
+            ? '<button class="btn ' + (isOwner() ? 'btn-success' : 'btn-teal') + ' btn-sm" onclick="bulkApproveSelected()">' + (isOwner() ? '✅ Nghiệm thu loạt (' + checkedCount + ')' : '📤 Trình CĐT loạt (' + checkedCount + ')') + '</button>'
+            : '<span style="font-size:12px;color:var(--muted);">' + (isOwner() ? 'Chủ đầu tư: Nghiệm thu cuối cùng' : 'GS Nhà thầu: Tiền kiểm & trình Chủ đầu tư') + '</span>') +
+          '</div>';
+      }
+
+      html += list.map(r => {
+        const cotTag = r.soCot + (r.canDen && r.canDen !== 'Đơn' ? ' (' + r.canDen + ')' : '');
+        const gpsLink = r.gps && r.gps.indexOf(',') !== -1 ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(r.gps) + '" target="_blank" style="color:var(--primary);font-weight:600;text-decoration:none;">📍 ' + esc(r.gps) + ' ↗</a>' : '<span>📍 Chưa có GPS</span>';
+        const canSelect = isOwner() ? (r.trangThai !== 'Đã duyệt') : isPendingContractor(r.trangThai);
+        const lockedForContractor = isContractorSup() && r.trangThai === 'Đã duyệt';
+
+        let thumbs = '';
+        if (r.anhTruoc) thumbs += '<div class="thumb-card"><img class="thumb-img" src="' + esc(driveThumb(r.anhTruoc)) + '" onerror="driveFallback(this,\'' + esc(r.anhTruoc) + '\')" onclick="openImgModal(this.src,\'Ảnh TRƯỚC - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhTruoc) + '\')"><span class="thumb-tag">TRƯỚC</span></div>';
+        if (r.anhSau) thumbs += '<div class="thumb-card"><img class="thumb-img" src="' + esc(driveThumb(r.anhSau)) + '" onerror="driveFallback(this,\'' + esc(r.anhSau) + '\')" onclick="openImgModal(this.src,\'Ảnh SAU - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhSau) + '\')"><span class="thumb-tag">SAU</span></div>';
+
+        let actionBtns = '';
+        if (isOwner()) {
+          actionBtns =
+            '<button class="btn btn-success btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Đã duyệt\')">✅ Nghiệm thu CĐT</button>' +
+            '<button class="btn btn-primary btn-sm" onclick="openEditModal(\'' + esc(r.maPhieu) + '\')">✏️ Hiệu chỉnh</button>' +
+            '<button class="btn btn-warning btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Yêu cầu làm lại\')">↩️ Trả làm lại</button>' +
+            '<button class="btn btn-danger btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Từ chối\')">❌ Từ chối</button>' +
+            '<button class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fca5a5;" onclick="deleteTicketOwner(\'' + esc(r.maPhieu) + '\')">🗑️ Xóa</button>';
+        } else if (!lockedForContractor) {
+          actionBtns =
+            '<button class="btn btn-teal btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Chờ CĐT duyệt\')">📤 Xác nhận trình CĐT</button>' +
+            '<button class="btn btn-primary btn-sm" onclick="openEditModal(\'' + esc(r.maPhieu) + '\')">✏️ Hiệu chỉnh</button>' +
+            '<button class="btn btn-warning btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Yêu cầu làm lại\')">↩️ Trả tổ làm lại</button>';
+        } else {
+          actionBtns = '<span class="badge b-approved">🔒 Đã được Chủ đầu tư nghiệm thu khóa cứng</span>';
+        }
+
+        return '<div class="ticket-item ' + statusCardClass(r.trangThai) + (r.canhBaoLapLoi ? ' st-repeat' : '') + '">' +
+          '<div class="ticket-top">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              (canSelect ? '<input type="checkbox" ' + (selectedTicketIds[r.maPhieu] ? 'checked' : '') + ' onchange="toggleSelectOne(\'' + esc(r.maPhieu) + '\',this.checked)" style="width:17px;height:17px;">' : '') +
+              '<b>' + esc(r.maPhieu) + '</b> • <b style="color:var(--primary-dark);">' + esc(r.tenTuyen) + ' — Cột ' + esc(cotTag) + '</b> ' +
+              '<span class="badge b-power">' + esc(r.congSuat || r.phanHe) + '</span>' +
+              (r.canhBaoLapLoi ? '<span class="badge b-repeat">🔥 ' + esc(r.canhBaoLapLoi) + '</span>' : '') +
+              (r.coPhatSinh ? '<span class="badge b-extra">⚠️ Phát sinh</span>' : '') +
+              (r.suDungTanDung ? '<span class="badge b-reuse">♻️ Tận dụng</span>' : '') +
+            '</div>' +
+            '<span class="badge ' + statusBadgeClass(r.trangThai) + '">' + esc(r.trangThai) + '</span>' +
+          '</div>' +
+          '<div class="ticket-meta"><span>🕒 ' + esc(r.thoiGian) + '</span><span>👷 ' + esc(r.doiSuaChua) + '</span>' + gpsLink + '</div>' +
+          '<div style="font-size:13px;margin-bottom:4px;">🔧 <b>Vật tư:</b> ' + esc(r.linhKienChinh) + (r.toHopDuToan ? ' → <b style="color:var(--primary);">[' + esc(r.toHopDuToan) + ']</b>' : '') + '</div>' +
+          (r.coPhatSinh ? '<div class="alert alert-warn" style="margin:6px 0;padding:7px 10px;">⚠️ <b>Phát sinh:</b> ' + esc(r.noiDungPhatSinh) + ' (' + esc(r.slPhatSinh) + ') ' + esc(r.ghiChuPhatSinh) + '</div>' : '') +
+          (r.ghiChuGiamSat ? '<div style="font-size:12px;color:#334155;background:#f8fafc;padding:6px 9px;border-radius:7px;margin-top:6px;">📝 <b>Nhật ký duyệt:</b> ' + esc(r.ghiChuGiamSat) + '</div>' : '') +
+          (thumbs ? '<div class="thumb-row">' + thumbs + '</div>' : '<div style="font-size:12px;color:#b45309;margin-top:4px;">📷 Chưa có ảnh</div>') +
+          '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center;">' +
+            (!lockedForContractor ? '<input type="text" id="note_' + esc(r.maPhieu) + '" placeholder="Thêm ghi chú / yêu cầu chỉnh sửa..." style="flex:1;min-width:190px;padding:8px 10px;">' : '') +
+            actionBtns +
+          '</div>' +
+        '</div>';
+      }).join('');
+      box.innerHTML = html;
+    }
+
+    function toggleSelectOne(id, c) { selectedTicketIds[id] = c; renderSupLog(getFilteredRecords(false)); }
+    function toggleSelectAllActionable(c) {
+      getFilteredRecords(false).filter(r => isOwner() ? (r.trangThai !== 'Đã duyệt') : isPendingContractor(r.trangThai)).forEach(r => selectedTicketIds[r.maPhieu] = c);
+      renderSupLog(getFilteredRecords(false));
+    }
+    function bulkApproveSelected() {
+      const list = getFilteredRecords(false).filter(r => selectedTicketIds[r.maPhieu]).map(r => r.maPhieu);
+      if (!list.length || !confirm('Xác nhận xử lý hàng loạt ' + list.length + ' phiếu?')) return;
+      setLoading(true);
+      apiCall('bulkApproveTickets', { maPhieuList: list }).then(res => {
+        setLoading(false);
+        if (res && res.success) { selectedTicketIds = {}; showToast('✅ Đã cập nhật ' + res.count + ' phiếu → ' + res.targetStatus); loadData(); }
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function changeStatus(maPhieu, trangThai) {
+      const noteEl = document.getElementById('note_' + maPhieu);
+      const note = noteEl ? noteEl.value.trim() : '';
+      if ((trangThai === 'Yêu cầu làm lại' || trangThai === 'Từ chối') && !note) {
+        const reason = prompt('Nhập lý do "' + trangThai + '" để đội thi công nắm rõ:');
+        if (reason === null) return;
+        doUpdateStatus(maPhieu, trangThai, reason);
+        return;
+      }
+      doUpdateStatus(maPhieu, trangThai, note);
+    }
+    function doUpdateStatus(maPhieu, trangThai, note) {
+      setLoading(true);
+      apiCall('updateTicketStatus', { maPhieu: maPhieu, trangThai: trangThai, ghiChuGiamSat: note }).then(res => {
+        setLoading(false);
+        if (res && res.success) { showToast('✅ ' + maPhieu + ' → ' + trangThai); loadData(); }
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function deleteTicketOwner(maPhieu) {
+      const lyDo = prompt('CHỦ ĐẦU TƯ XÓA PHIẾU ' + maPhieu + '\nNhập lý do xóa (tự động ghi vào Audit Log):', 'Phiếu gửi trùng / sai');
+      if (lyDo === null) return;
+      setLoading(true);
+      apiCall('deleteTicketByOwner', { maPhieu: maPhieu, lyDo: lyDo }).then(res => {
+        setLoading(false);
+        if (res && res.success) { showToast('🗑️ Đã xóa phiếu ' + maPhieu); loadData(); }
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+
+    /* ==================== EDIT MODAL ==================== */
+    function openEditModal(maPhieu) {
+      const r = allRecords.find(x => x.maPhieu === maPhieu); if (!r) return;
+      document.getElementById('editModalTitle').textContent = '✏️ Hiệu chỉnh phiếu ' + r.maPhieu;
+      document.getElementById('ed_maPhieu').value = r.maPhieu;
+      document.getElementById('ed_phanHe').value = r.phanHe || 'Chiếu sáng cao áp';
+      document.getElementById('ed_congSuat').value = r.congSuat || '250W';
+      document.getElementById('ed_tenTuyen').value = r.tenTuyen || '';
+      document.getElementById('ed_soCot').value = r.soCot || '';
+      document.getElementById('ed_canDen').value = r.canDen || 'Đơn';
+      document.getElementById('ed_bong').checked = r.bong > 0;
+      document.getElementById('ed_cl').checked = r.chanLuu > 0;
+      document.getElementById('ed_km').checked = r.kichMoi > 0;
+      document.getElementById('ed_dui').checked = r.duiDen > 0;
+      document.getElementById('ed_chao').checked = r.boChao > 0;
+      document.getElementById('ed_tand').checked = r.suDungTanDung;
+      document.getElementById('ed_thietBiLed').value = r.thietBiLedKhac || '';
+      document.getElementById('ed_slLed').value = r.slLedKhac || 1;
+      document.getElementById('ed_nguonDT').value = r.nguonDuToan || 'Trong dự toán';
+      document.getElementById('ed_ap16').value = r.aptomat16 || 0;
+      document.getElementById('ed_ap63').value = r.aptomat63 || 0;
+      document.getElementById('ed_ghip').value = r.ghip || 0;
+      document.getElementById('ed_day').value = r.dayDien || 0;
+      document.getElementById('ed_lyDo').value = '';
+      document.getElementById('ed_ghiChu').value = r.ghiChuGiamSat || '';
+      toggleEditSection();
+      document.getElementById('editModal').classList.remove('hidden');
+    }
+    function toggleEditSection() {
+      const isCaoAp = document.getElementById('ed_phanHe').value === 'Chiếu sáng cao áp';
+      document.getElementById('ed_caoApBox').classList.toggle('hidden', !isCaoAp);
+      document.getElementById('ed_ledBox').classList.toggle('hidden', isCaoAp);
+    }
+    function saveSupEdit(approveAfter) {
+      const lyDo = document.getElementById('ed_lyDo').value.trim();
+      if (!lyDo) { showToast('⚠️ Nhập lý do hiệu chỉnh để lưu Audit Log'); return; }
+      setLoading(true);
+      apiCall('editTicketBySupervisor', {
+        maPhieu: document.getElementById('ed_maPhieu').value,
+        phanHe: document.getElementById('ed_phanHe').value, congSuat: document.getElementById('ed_congSuat').value,
+        tenTuyen: document.getElementById('ed_tenTuyen').value, soCot: document.getElementById('ed_soCot').value,
+        canDen: document.getElementById('ed_canDen').value,
+        bong: document.getElementById('ed_bong').checked, chanLuu: document.getElementById('ed_cl').checked,
+        kichMoi: document.getElementById('ed_km').checked, duiDen: document.getElementById('ed_dui').checked,
+        boChao: document.getElementById('ed_chao').checked, suDungTanDung: document.getElementById('ed_tand').checked,
+        thietBiLedKhac: document.getElementById('ed_thietBiLed').value, slLedKhac: Number(document.getElementById('ed_slLed').value) || 1,
+        nguonDuToan: document.getElementById('ed_nguonDT').value,
+        aptomat16: Number(document.getElementById('ed_ap16').value) || 0, aptomat63: Number(document.getElementById('ed_ap63').value) || 0,
+        ghip: Number(document.getElementById('ed_ghip').value) || 0, dayDien: Number(document.getElementById('ed_day').value) || 0,
+        lyDoChinhSua: lyDo, ghiChuGiamSat: document.getElementById('ed_ghiChu').value, approveAfterEdit: approveAfter
+      }).then(res => {
+        setLoading(false);
+        if (res && res.success) { document.getElementById('editModal').classList.add('hidden'); showToast('✅ Đã lưu hiệu chỉnh!'); loadData(); }
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+
+    /* ==================== SUB-TAB 2: BẢN ĐỒ & BIỂU ĐỒ ==================== */
+    function parseLatLng(str) { const m = String(str || '').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/); return m ? [parseFloat(m[1]), parseFloat(m[2])] : null; }
+    function renderSupAnalytics(records) {
+      const box = document.getElementById('supTab_analytics');
+      const poleCounts = {}, routeCounts = {}, phanHeCounts = {}, comboCounts = {};
+      records.forEach(r => {
+        poleCounts[r.maDiemDen] = (poleCounts[r.maDiemDen] || 0) + 1;
+        routeCounts[r.tenTuyen] = (routeCounts[r.tenTuyen] || 0) + 1;
+        phanHeCounts[r.phanHe] = (phanHeCounts[r.phanHe] || 0) + 1;
+        const cKey = r.toHopDuToan || r.thietBiLedKhac || 'Khác';
+        comboCounts[cKey] = (comboCounts[cKey] || 0) + 1;
+      });
+      const hotspots = Object.entries(poleCounts).filter(e => e[1] >= 2).sort((a, b) => b[1] - a[1]);
+      const topRoutes = Object.entries(routeCounts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      const topCombos = Object.entries(comboCounts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      const gpsRecords = records.filter(r => parseLatLng(r.gps));
+
+      box.innerHTML =
+        '<div class="card"><h2 class="card-title"><span>🗺️ Bản đồ GIS hiện trường (' + gpsRecords.length + ' điểm có GPS)</span></h2><div id="gisMap"></div><div class="map-legend"><span><span class="dot" style="background:#059669;"></span>Đã duyệt CĐT</span><span><span class="dot" style="background:#2563eb;"></span>Chờ CĐT duyệt</span><span><span class="dot" style="background:#f59e0b;"></span>Chờ Nhà thầu</span><span><span class="dot" style="background:#dc2626;"></span>Điểm nóng lặp lỗi</span></div></div>' +
+        '<div class="grid-2"><div class="card"><h2 class="card-title"><span>📊 Top tuyến sửa chữa nhiều</span></h2><div class="chart-box"><canvas id="chartRoutes"></canvas></div></div><div class="card"><h2 class="card-title"><span>🍩 Cơ cấu theo Phân hệ</span></h2><div class="chart-box"><canvas id="chartPhanHe"></canvas></div></div></div>' +
+        '<div class="grid-2"><div class="card"><h2 class="card-title"><span>🔧 Tổ hợp lỗi phổ biến</span></h2><div class="chart-box"><canvas id="chartCombos"></canvas></div></div><div class="card"><h2 class="card-title"><span>🔴 Điểm nóng lặp lỗi (&gt;= 2 lần)</span><span class="badge b-repeat">' + hotspots.length + '</span></h2>' +
+          (hotspots.length ? '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Điểm đèn</th><th class="num">Số lần</th></tr></thead><tbody>' + hotspots.map(h => '<tr><td><b>' + esc(h[0]) + '</b></td><td class="num"><span class="badge b-repeat">' + h[1] + '</span></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty-state">Chưa có điểm đèn nào lặp lỗi trong kỳ.</div>') +
+        '</div></div>';
+
+      setTimeout(() => {
+        if (window.L && document.getElementById('gisMap')) {
+          if (gisMapObj) { gisMapObj.remove(); gisMapObj = null; }
+          gisMapObj = L.map('gisMap').setView(parseLatLng(currentGps) || [22.1470, 105.8348], 14);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(gisMapObj);
+          const bounds = [];
+          gpsRecords.forEach(r => {
+            const pt = parseLatLng(r.gps); if (!pt) return; bounds.push(pt);
+            const isHot = (poleCounts[r.maDiemDen] || 0) >= 2 || !!r.canhBaoLapLoi;
+            const color = isHot ? '#dc2626' : (r.trangThai === 'Đã duyệt' ? '#059669' : (r.trangThai === 'Chờ CĐT duyệt' ? '#2563eb' : '#f59e0b'));
+            L.circleMarker(pt, { radius: isHot ? 10 : 8, fillColor: color, color: '#fff', weight: 2.5, fillOpacity: 0.92 }).addTo(gisMapObj)
+              .bindPopup('<b>' + esc(r.tenTuyen) + ' — Cột ' + esc(r.soCot) + '</b><br>' + esc(r.linhKienChinh) + '<br><i>' + esc(r.trangThai) + '</i>');
+          });
+          if (bounds.length) gisMapObj.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
+        }
+        if (window.Chart) {
+          Object.values(chartInstances).forEach(ch => { try { ch.destroy(); } catch (e) {} }); chartInstances = {};
+          const c1 = document.getElementById('chartRoutes'), c2 = document.getElementById('chartPhanHe'), c3 = document.getElementById('chartCombos');
+          if (c1) chartInstances.r = new Chart(c1, { type: 'bar', data: { labels: topRoutes.length ? topRoutes.map(x => x[0].slice(0, 24)) : ['Trống'], datasets: [{ data: topRoutes.length ? topRoutes.map(x => x[1]) : [0], backgroundColor: '#2563eb', borderRadius: 6 }] }, options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { stepSize: 1 } } } } });
+          if (c2) { const ks = Object.keys(phanHeCounts); chartInstances.p = new Chart(c2, { type: 'doughnut', data: { labels: ks.length ? ks : ['Trống'], datasets: [{ data: ks.length ? ks.map(k => phanHeCounts[k]) : [1], backgroundColor: ['#1d4ed8', '#059669', '#d97706', '#dc2626'] }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } } }); }
+          if (c3) chartInstances.c = new Chart(c3, { type: 'bar', data: { labels: topCombos.length ? topCombos.map(x => x[0].slice(0, 22)) : ['Trống'], datasets: [{ data: topCombos.length ? topCombos.map(x => x[1]) : [0], backgroundColor: '#0f766e', borderRadius: 6 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } } });
+        }
+      }, 60);
+    }
+
+    /* ==================== SUB-TAB 3 & 4: VẬT TƯ & DỰ TOÁN ==================== */
+    function renderSupVatTu(approved) {
+      const box = document.getElementById('supTab_vattu');
+      const vtMap = {};
+      approved.filter(r => r.phanHe === 'Chiếu sáng cao áp').forEach(r => {
+        const key = r.tenTuyen + '||' + r.congSuat;
+        if (!vtMap[key]) vtMap[key] = { tenTuyen: r.tenTuyen, cs: r.congSuat, cots: [], b250:0, cl250:0, b150:0, cl150:0, b125:0, cl125:0, k:0, d:0, chao:0, a16:0, a63:0, td:0, gh:0, day:0 };
+        const o = vtMap[key]; o.cots.push(r.soCot + (r.canDen !== 'Đơn' ? r.canDen : ''));
+        if (r.congSuat === '250W') { o.b250 += r.bong; o.cl250 += r.chanLuu; }
+        else if (r.congSuat === '150W') { o.b150 += r.bong; o.cl150 += r.chanLuu; }
+        else if (r.congSuat === '125W') { o.b125 += r.bong; o.cl125 += r.chanLuu; }
+        o.k += r.kichMoi; o.d += r.duiDen; o.chao += r.boChao; o.a16 += r.aptomat16; o.a63 += r.aptomat63;
+        if (r.suDungTanDung) o.td += 1; o.gh += r.ghip; o.day += r.dayDien;
+      });
+      const rowsA = Object.values(vtMap).sort((a, b) => a.tenTuyen.localeCompare(b.tenTuyen));
+      let htmlA = '<div class="empty-state">Chưa có phiếu Chiếu sáng cao áp được Chủ đầu tư nghiệm thu.</div>';
+      if (rowsA.length) {
+        const t = { b250:0, cl250:0, b150:0, cl150:0, b125:0, cl125:0, k:0, d:0, chao:0, a16:0, a63:0, td:0, gh:0, day:0 };
+        rowsA.forEach(o => Object.keys(t).forEach(k => t[k] += o[k]));
+        htmlA = '<div class="table-wrap"><table class="wide-table"><thead><tr><th>Tên tuyến / TBA</th><th>CS</th><th>Cột</th><th class="num">B250</th><th class="num">CL250</th><th class="num">B150</th><th class="num">CL150</th><th class="num">B125</th><th class="num">CL125</th><th class="num">Kích</th><th class="num">Đui</th><th class="num">Chao</th><th class="num">AT16</th><th class="num">AT63</th><th class="num">TD</th><th class="num">Ghíp</th><th class="num">Dây(m)</th></tr></thead><tbody>' +
+          rowsA.map(o => '<tr><td><b>' + esc(o.tenTuyen) + '</b></td><td>' + esc(o.cs) + '</td><td>' + esc(o.cots.join(', ')) + '</td><td class="num">' + o.b250 + '</td><td class="num">' + o.cl250 + '</td><td class="num">' + o.b150 + '</td><td class="num">' + o.cl150 + '</td><td class="num">' + o.b125 + '</td><td class="num">' + o.cl125 + '</td><td class="num">' + o.k + '</td><td class="num">' + o.d + '</td><td class="num">' + o.chao + '</td><td class="num">' + o.a16 + '</td><td class="num">' + o.a63 + '</td><td class="num">' + o.td + '</td><td class="num">' + o.gh + '</td><td class="num">' + o.day + '</td></tr>').join('') +
+          '<tr class="total-row"><td>TỔNG CỘNG</td><td></td><td></td><td class="num">' + t.b250 + '</td><td class="num">' + t.cl250 + '</td><td class="num">' + t.b150 + '</td><td class="num">' + t.cl150 + '</td><td class="num">' + t.b125 + '</td><td class="num">' + t.cl125 + '</td><td class="num">' + t.k + '</td><td class="num">' + t.d + '</td><td class="num">' + t.chao + '</td><td class="num">' + t.a16 + '</td><td class="num">' + t.a63 + '</td><td class="num">' + t.td + '</td><td class="num">' + t.gh + '</td><td class="num">' + t.day + '</td></tr></tbody></table></div>';
+      }
+      const rowsB = approved.filter(r => r.phanHe !== 'Chiếu sáng cao áp');
+      const htmlB = rowsB.length ? '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Phân hệ</th><th>Tuyến</th><th>Cột</th><th>Thiết bị</th><th class="num">SL</th><th>Nguồn</th></tr></thead><tbody>' + rowsB.map(r => '<tr><td>' + esc(r.phanHe) + '</td><td><b>' + esc(r.tenTuyen) + '</b></td><td>' + esc(r.soCot) + '</td><td>' + esc(r.thietBiLedKhac) + '</td><td class="num"><b>' + r.slLedKhac + '</b></td><td>' + esc(r.nguonDuToan) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="empty-state">Chưa có phiếu LED / Trang trí / THGT được nghiệm thu.</div>';
+      const rowsC = approved.filter(r => r.coPhatSinh);
+      const htmlC = rowsC.length ? '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã phiếu</th><th>Tuyến / Cột</th><th>Nội dung</th><th>SL</th><th>Ghi chú</th></tr></thead><tbody>' + rowsC.map(r => '<tr><td><b>' + esc(r.maPhieu) + '</b></td><td>' + esc(r.tenTuyen) + ' (' + esc(r.soCot) + ')</td><td>' + esc(r.noiDungPhatSinh) + '</td><td>' + esc(r.slPhatSinh) + '</td><td>' + esc(r.ghiChuPhatSinh) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="empty-state">Chưa có phát sinh ngoài dự toán được nghiệm thu.</div>';
+
+      box.innerHTML = '<div class="card"><h2 class="card-title"><span>Bảng A: Vật tư cao áp (Phiếu Đã nghiệm thu CĐT)</span></h2>' + htmlA + '</div><div class="card"><h2 class="card-title"><span>Bảng B: LED / Trang trí / Tín hiệu giao thông</span></h2>' + htmlB + '</div><div class="card"><h2 class="card-title"><span>Bảng C: Khác / Phát sinh ngoài dự toán</span></h2>' + htmlC + '</div>';
+    }
+
+    function setWattFilter(w) { activeWattFilter = w; renderSupDuToan(getFilteredRecords(true).filter(r => r.trangThai === 'Đã duyệt')); }
+    function renderSupDuToan(approved) {
+      const box = document.getElementById('supTab_dutoan');
+      let grandMoney = 0;
+      const budgetRows = allBudget.filter(b => b.trangThai !== 'Tạm dừng').map(b => {
+        let used = 0;
+        approved.forEach(r => {
+          if (b.phanHe === 'Chiếu sáng cao áp') { if (r.phanHe === 'Chiếu sáng cao áp' && r.congSuat === b.congSuat && r.toHopDuToan === b.tenHangMuc) used += 1; }
+          else if (r.thietBiLedKhac === b.tenHangMuc || (r.phanHe === b.phanHe && r.congSuat === b.congSuat)) used += (r.slLedKhac || 1);
+        });
+        const pct = b.tranKL > 0 ? Math.round((used / b.tranKL) * 100) : 0;
+        const cost = isOwner() ? used * (Number(b.donGia) || 0) : 0;
+        grandMoney += cost;
+        return { b, used, pct, cost };
+      });
+
+      const budgetHtml = '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã CV</th><th>CS</th><th>Hạng mục</th><th class="num">Đã duyệt / Trần</th><th>Tiến độ</th>' +
+        (isOwner() ? '<th class="money">Đơn giá</th><th class="money">Thành tiền</th>' : '') + '</tr></thead><tbody>' +
+        budgetRows.map(x => '<tr><td><b>' + esc(x.b.maCV) + '</b></td><td><span class="badge b-power">' + esc(x.b.congSuat) + '</span></td><td>' + esc(x.b.tenHangMuc) + '</td><td class="num"><b>' + x.used + '</b>/' + x.b.tranKL + ' ' + esc(x.b.dvt) + '</td><td><div class="prog-wrap"><div style="font-size:11.5px;font-weight:700;">' + x.pct + '%</div><div class="prog-track"><div class="prog-fill ' + (x.pct >= 100 ? 'prog-over' : (x.pct >= 80 ? 'prog-warn' : 'prog-ok')) + '" style="width:' + Math.min(100, x.pct) + '%;"></div></div></div></td>' +
+          (isOwner() ? '<td class="money">' + fmtMoney(x.b.donGia) + '</td><td class="money"><b>' + fmtMoney(x.cost) + '</b></td>' : '') + '</tr>').join('') +
+        (isOwner() ? '<tr class="total-row"><td colspan="6" style="text-align:right;">TỔNG GIÁ TRỊ NGHIỆM THU:</td><td class="money">' + fmtMoney(grandMoney) + '</td></tr>' : '') +
+        '</tbody></table></div>';
+
+      const watts = activeWattFilter === 'ALL' ? ['250W', '150W', '125W'] : [activeWattFilter];
+      const matrices = watts.map(w => {
+        const map = {};
+        approved.filter(r => r.phanHe === 'Chiếu sáng cao áp' && r.congSuat === w).forEach(r => {
+          if (!map[r.tenTuyen]) { map[r.tenTuyen] = {}; TO_HOP_COLUMNS.forEach(c => map[r.tenTuyen][c] = 0); }
+          if (map[r.tenTuyen].hasOwnProperty(r.toHopDuToan)) map[r.tenTuyen][r.toHopDuToan] += 1;
+        });
+        const ts = Object.keys(map).sort();
+        if (!ts.length) return '<div class="card"><h2 class="card-title"><span>Diễn giải tổ hợp ' + w + '</span></h2><div class="empty-state">Chưa có phiếu ' + w + ' nào được nghiệm thu.</div></div>';
+        const tot = {}; TO_HOP_COLUMNS.forEach(c => tot[c] = 0); ts.forEach(t => TO_HOP_COLUMNS.forEach(c => tot[c] += map[t][c]));
+        return '<div class="card"><h2 class="card-title"><span>Diễn giải tổ hợp ' + w + '</span></h2><div class="table-wrap"><table class="wide-table"><thead><tr><th>Tên tuyến / TBA</th>' + TO_HOP_COLUMNS.map(c => '<th class="num">' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
+          ts.map(t => '<tr><td><b>' + esc(t) + '</b></td>' + TO_HOP_COLUMNS.map(c => '<td class="num">' + (map[t][c] || '') + '</td>').join('') + '</tr>').join('') +
+          '<tr class="total-row"><td>TỔNG (' + w + ')</td>' + TO_HOP_COLUMNS.map(c => '<td class="num">' + tot[c] + '</td>').join('') + '</tr></tbody></table></div></div>';
+      }).join('');
+
+      box.innerHTML = '<div class="card"><h2 class="card-title"><span>💰 Tiến độ Trần Dự toán' + (isOwner() ? ' & Kinh phí (VNĐ)' : ' (Khối lượng)') + '</span></h2>' + budgetHtml + '</div>' +
+        '<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">' + ['ALL', '250W', '150W', '125W'].map(w => '<button class="btn btn-sm ' + (activeWattFilter === w ? 'btn-primary' : 'btn-outline') + '" onclick="setWattFilter(\'' + w + '\')">' + (w === 'ALL' ? 'Cả 3 cấp' : w) + '</button>').join('') + '</div>' + matrices;
+    }
+
+    /* ==================== SUB-TAB 5: GIAO VIỆC ==================== */
+    function renderSupTasks() {
+      const box = document.getElementById('supTab_tasks');
+      const activeRoutes = allRoutes.filter(r => r.trangThai !== 'Đã bàn giao' && r.trangThai !== 'Tạm dừng');
+      const rows = allTasks.length
+        ? '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã việc</th><th>Vị trí</th><th>Mức độ</th><th>Nội dung</th><th>Hạn SLA</th><th>Trạng thái</th><th></th></tr></thead><tbody>' +
+          allTasks.map(t => '<tr><td><b>' + esc(t.maViec) + '</b><div style="font-size:11px;color:#64748b;">' + esc(t.thoiGianGiao) + '</div></td><td><b>' + esc(t.tenTuyen) + '</b> — Cột ' + esc(t.soCot) + '</td><td><span class="badge ' + (t.mucDo === 'Khẩn cấp' ? 'b-urgent' : 'b-normal') + '">' + esc(t.mucDo) + '</span></td><td>' + esc(t.noiDung) + '</td><td style="font-size:12px;">' + esc(t.hanXuLy) + '</td><td><span class="badge ' + (t.trangThai === 'Đã xử lý' ? 'b-approved' : (t.trangThai === 'Đã hủy' ? 'b-rejected' : 'b-pending')) + '">' + esc(t.trangThai) + '</span></td><td>' + (t.trangThai === 'Chờ xử lý' ? '<button class="btn btn-outline btn-xs" onclick="cancelTask(\'' + esc(t.maViec) + '\')">Hủy</button>' : '—') + '</td></tr>').join('') +
+          '</tbody></table></div>'
+        : '<div class="empty-state">Chưa có lệnh giao việc nào.</div>';
+
+      box.innerHTML = '<div class="card"><h2 class="card-title"><span>📌 Tạo phiếu Báo hỏng / Giao việc</span></h2><div class="grid-3"><div><label>Tuyến / TBA</label><select id="tk_tuyen">' + activeRoutes.map(r => '<option value="' + esc(r.tenTuyen) + '" data-ph="' + esc(r.phanHe) + '" data-cs="' + esc(r.congSuat) + '">' + esc(r.tenTuyen) + ' (' + esc(r.congSuat) + ')</option>').join('') + '</select></div><div><label>Số cột / Tủ *</label><input type="text" id="tk_cot" placeholder="VD: 12, 8P..."></div><div><label>Mức độ SLA</label><select id="tk_mucDo"><option value="Bình thường">🔵 Bình thường (24h)</option><option value="Khẩn cấp">🔴 Khẩn cấp (4h)</option></select></div></div><div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;"><div style="flex:1;min-width:220px;"><label>Mô tả sự cố</label><input type="text" id="tk_noiDung" placeholder="Ghi rõ hiện trạng..."></div><button class="btn btn-primary" onclick="submitNewTask()">📤 Gửi lệnh xử lý</button></div></div><div class="card"><h2 class="card-title"><span>📋 Theo dõi Giao việc</span></h2>' + rows + '</div>';
+    }
+    function submitNewTask() {
+      const sel = document.getElementById('tk_tuyen'), opt = sel.options[sel.selectedIndex], cot = document.getElementById('tk_cot').value.trim();
+      if (!cot) { showToast('⚠️ Nhập Số cột'); return; }
+      setLoading(true);
+      apiCall('createDispatchTask', { phanHe: opt.dataset.ph, tenTuyen: opt.value, congSuat: opt.dataset.cs, soCot: cot, canDen: 'Đơn', mucDo: document.getElementById('tk_mucDo').value, noiDung: document.getElementById('tk_noiDung').value.trim() })
+        .then(res => { setLoading(false); if (res && res.success) { showToast('✅ Đã giao việc ' + res.maViec); loadData(); } else showToast('❌ ' + (res ? res.message : 'Lỗi')); })
+        .catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function cancelTask(maViec) {
+      if (!confirm('Hủy lệnh ' + maViec + '?')) return;
+      setLoading(true);
+      apiCall('closeDispatchTask', { maViec: maViec, trangThai: 'Đã hủy' }).then(() => { setLoading(false); showToast('Đã hủy lệnh'); loadData(); }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+
+    /* ==================== SUB-TAB 6: QUẢN TRỊ CHỦ ĐẦU TƯ (TÀI KHOẢN + TUYẾN + DỰ TOÁN + AUDIT) ==================== */
+    function renderSupAdmin() {
+      const box = document.getElementById('supTab_admin');
+
+      const accRows = allAccounts.map(a => {
+        const isLocked = a.trangThai !== 'Hoạt động';
+        const roleCls = a.role === 'OWNER_ADMIN' ? 'role-owner' : (a.role === 'CONTRACTOR_SUP' ? 'role-contractor' : 'role-crew');
+        return '<tr style="' + (isLocked ? 'opacity:0.55;' : '') + '">' +
+          '<td><b>' + esc(a.username) + '</b></td>' +
+          '<td><b>' + esc(a.fullName) + '</b><div style="font-size:11.5px;color:#64748b;">' + esc(a.phone || '') + '</div></td>' +
+          '<td><span class="role-pill ' + roleCls + '" style="padding:2px 8px;font-size:11px;">' + esc(a.roleLabel) + '</span></td>' +
+          '<td><span class="badge ' + (isLocked ? 'b-rejected' : 'b-approved') + '">' + esc(a.trangThai) + '</span></td>' +
+          '<td style="display:flex;gap:5px;flex-wrap:wrap;">' +
+            '<button class="btn btn-outline btn-xs" onclick="adminResetPw(\'' + esc(a.username) + '\')">🔑 Đặt lại MK</button>' +
+            (a.username !== currentUser.username ? '<button class="btn btn-outline btn-xs" onclick="adminToggleAcc(\'' + esc(a.username) + '\')">' + (isLocked ? '🔓 Mở' : '🔒 Khóa') + '</button>' : '<span style="font-size:11px;color:#64748b;">(Bạn)</span>') +
+          '</td></tr>';
+      }).join('');
+
+      const routeTable = '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã</th><th>Tên tuyến / TBA</th><th>Phân hệ</th><th>CS</th><th>Trạng thái</th><th></th></tr></thead><tbody>' +
+        allRoutes.map(r => {
+          const isH = r.trangThai === 'Đã bàn giao' || r.trangThai === 'Tạm dừng';
+          return '<tr style="' + (isH ? 'opacity:0.6;' : '') + '"><td><b>' + esc(r.maTuyen) + '</b></td><td><b>' + esc(r.tenTuyen) + '</b></td><td>' + esc(r.phanHe) + '</td><td>' + esc(r.congSuat) + '</td><td><span class="badge ' + (isH ? 'b-rejected' : 'b-approved') + '">' + esc(r.trangThai) + '</span></td><td><button class="btn btn-outline btn-xs" onclick="toggleRouteSoftStatus(\'' + esc(r.maTuyen) + '\')">' + (isH ? '♻️ Khôi phục' : '🔒 Ẩn mềm') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+
+      const budgetTable = '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã CV</th><th>CS</th><th>Hạng mục</th><th style="width:90px;">Trần KL</th><th style="width:125px;">Đơn giá</th><th></th></tr></thead><tbody>' +
+        allBudget.map((b, i) => '<tr><td><b>' + esc(b.maCV) + '</b></td><td>' + esc(b.congSuat) + '</td><td>' + esc(b.tenHangMuc) + '</td><td><input type="number" id="bg_tran_' + i + '" value="' + b.tranKL + '" style="padding:6px;"></td><td><input type="number" id="bg_gia_' + i + '" value="' + b.donGia + '" style="padding:6px;"></td><td><button class="btn btn-primary btn-xs" onclick="saveBudgetRow(' + i + ')">💾</button></td></tr>').join('') +
+        '</tbody></table></div>';
+
+      const auditHtml = allAudits.length
+        ? '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Thời gian</th><th>Mã phiếu</th><th>Người sửa</th><th>Trước → Sau</th><th>Lý do</th></tr></thead><tbody>' +
+          allAudits.slice(0, 25).map(a => '<tr><td style="font-size:11.5px;">' + esc(a.thoiGian) + '</td><td><b>' + esc(a.maPhieu) + '</b></td><td style="font-size:12px;"><b>' + esc(a.nguoiSua) + '</b></td><td style="font-size:11.5px;">' + esc(a.truocSua) + '<br><b style="color:var(--primary-dark);">→ ' + esc(a.sauSua) + '</b></td><td style="font-size:12px;">' + esc(a.lyDo) + '</td></tr>').join('') +
+          '</tbody></table></div>'
+        : '<div class="empty-state">Chưa có bản ghi hiệu chỉnh/xóa nào.</div>';
+
+      box.innerHTML =
+        '<div class="card" style="border-top:4px solid #eab308;">' +
+          '<h2 class="card-title"><span>👥 Quản lý Tài khoản 3 cấp (Chỉ Giám sát Chủ đầu tư)</span></h2>' +
+          '<div class="grid-4" style="margin-bottom:10px;">' +
+            '<div><label>Tên đăng nhập / SĐT *</label><input type="text" id="ac_user" placeholder="VD: to2, giamsat_nt..."></div>' +
+            '<div><label>Họ tên / Tên đơn vị *</label><input type="text" id="ac_name" placeholder="VD: Tổ sửa chữa 2"></div>' +
+            '<div><label>Vai trò phân quyền *</label><select id="ac_role"><option value="CREW">👷 Đội sửa chữa</option><option value="CONTRACTOR_SUP">🔧 Giám sát Nhà thầu</option><option value="OWNER_ADMIN">🏛️ Giám sát Chủ đầu tư (Cao nhất)</option></select></div>' +
+            '<div><label>Mật khẩu khởi tạo *</label><input type="text" id="ac_pass" placeholder="Tối thiểu 4 ký tự..."></div>' +
+          '</div>' +
+          '<div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:flex-end;">' +
+            '<div style="width:220px;"><label>Số điện thoại (tùy chọn)</label><input type="text" id="ac_phone" placeholder="09xx..."></div>' +
+            '<button class="btn btn-primary" onclick="adminCreateAccount()">➕ Tạo / Cập nhật tài khoản</button>' +
+          '</div>' +
+          '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Tài khoản</th><th>Họ tên / SĐT</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' + accRows + '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="card"><h2 class="card-title"><span>🛣️ Quản lý Tuyến đường / TBA động</span></h2>' +
+          '<div class="grid-4" style="margin-bottom:12px;">' +
+            '<div><label>Tên tuyến mới *</label><input type="text" id="ad_tenTuyen" placeholder="Tên đường / TBA..."></div>' +
+            '<div><label>Phân hệ</label><select id="ad_phanHe"><option value="Chiếu sáng cao áp">Chiếu sáng cao áp</option><option value="Chiếu sáng LED">Chiếu sáng LED</option><option value="Đèn trang trí">Đèn trang trí</option><option value="Tín hiệu giao thông">Tín hiệu giao thông</option></select></div>' +
+            '<div><label>Công suất</label><select id="ad_congSuat"><option value="250W">250W</option><option value="150W">150W</option><option value="125W">125W</option><option value="LED 150W">LED 150W</option><option value="LED 120W">LED 120W</option><option value="LED 8W">LED 8W</option><option value="Nguồn 12V">Nguồn 12V</option><option value="THGT">THGT</option></select></div>' +
+            '<div style="display:flex;align-items:flex-end;"><button class="btn btn-primary btn-block" style="padding:10px;" onclick="addNewRoute()">➕ Thêm tuyến</button></div>' +
+          '</div>' + routeTable + '</div>' +
+
+        '<div class="card"><h2 class="card-title"><span>💰 Điều chỉnh Trần KL & Đơn giá Dự toán</span></h2>' + budgetTable + '</div>' +
+        '<div class="card"><h2 class="card-title"><span>📝 Nhật ký Hiệu chỉnh & Xóa (Audit Log)</span></h2>' + auditHtml + '</div>';
+    }
+
+    function adminCreateAccount() {
+      setLoading(true);
+      apiCall('saveAccount', {
+        username: document.getElementById('ac_user').value.trim(),
+        fullName: document.getElementById('ac_name').value.trim(),
+        role: document.getElementById('ac_role').value,
+        password: document.getElementById('ac_pass').value.trim(),
+        phone: document.getElementById('ac_phone').value.trim()
+      }).then(res => {
+        setLoading(false);
+        if (res && res.success) { showToast('✅ ' + res.message); loadData(); }
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function adminResetPw(username) {
+      const pw = prompt('Nhập mật khẩu mới cho tài khoản "' + username + '" (tối thiểu 4 ký tự):');
+      if (!pw) return;
+      setLoading(true);
+      apiCall('resetAccountPassword', { username: username, newPassword: pw }).then(res => {
+        setLoading(false);
+        if (res && res.success) showToast('🔑 Đã đặt lại mật khẩu cho ' + username);
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function adminToggleAcc(username) {
+      setLoading(true);
+      apiCall('toggleAccountStatus', { username: username }).then(res => {
+        setLoading(false);
+        if (res && res.success) { showToast('✅ Tài khoản ' + username + ' → ' + res.trangThai); loadData(); }
+        else showToast('❌ ' + (res ? res.message : 'Lỗi'));
+      }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function addNewRoute() {
+      const ten = document.getElementById('ad_tenTuyen').value.trim(); if (!ten) { showToast('⚠️ Nhập tên tuyến'); return; }
+      setLoading(true);
+      apiCall('saveRouteItem', { tenTuyen: ten, phanHe: document.getElementById('ad_phanHe').value, congSuat: document.getElementById('ad_congSuat').value, trangThai: 'Đang quản lý' })
+        .then(res => { setLoading(false); if (res && res.success) { showToast('✅ Đã thêm tuyến'); loadData(); } else showToast('❌ ' + (res ? res.message : 'Lỗi')); })
+        .catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function toggleRouteSoftStatus(maTuyen) {
+      const r = allRoutes.find(x => x.maTuyen === maTuyen); if (!r) return;
+      const next = (r.trangThai === 'Đã bàn giao' || r.trangThai === 'Tạm dừng') ? 'Đang quản lý' : 'Đã bàn giao';
+      setLoading(true);
+      apiCall('saveRouteItem', { maTuyen: r.maTuyen, tenTuyen: r.tenTuyen, phanHe: r.phanHe, congSuat: r.congSuat, ghiChu: r.ghiChu, trangThai: next })
+        .then(res => { setLoading(false); if (res && res.success) { showToast('✅ ' + r.tenTuyen + ' → ' + next); loadData(); } })
+        .catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+    function saveBudgetRow(idx) {
+      const b = allBudget[idx]; if (!b) return;
+      setLoading(true);
+      apiCall('saveBudgetItem', { maDot: b.maDot, maCV: b.maCV, phanHe: b.phanHe, congSuat: b.congSuat, tenHangMuc: b.tenHangMuc, dvt: b.dvt, tranKL: Number(document.getElementById('bg_tran_' + idx).value) || 0, donGia: Number(document.getElementById('bg_gia_' + idx).value) || 0, trangThai: b.trangThai })
+        .then(res => { setLoading(false); if (res && res.success) { showToast('✅ Đã lưu ' + b.maCV); loadData(); } })
+        .catch(err => { setLoading(false); showToast('❌ ' + err.message); });
+    }
+
+    /* ==================== EXCEL & PDF 3 CHỮ KÝ ==================== */
+    function exportExcel() {
+      const approved = getFilteredRecords(true).filter(r => r.trangThai === 'Đã duyệt');
+      const ky = document.getElementById('filterMonth').value;
+      if (!approved.length) { showToast('⚠️ Chưa có phiếu Đã nghiệm thu CĐT để xuất'); return; }
+      let html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>table{border-collapse:collapse;}th,td{border:1px solid #333;padding:5px;font-family:Arial;font-size:11pt;}th{background:#dbeafe;font-weight:bold;}</style></head><body><h2>BẢNG TỔNG HỢP NGHIỆM THU CHIẾU SÁNG & GIAO THÔNG (' + (ky === 'ALL' ? 'Tất cả' : 'Tháng ' + ky) + ')</h2><table><tr><th>STT</th><th>Mã phiếu</th><th>Thời gian</th><th>Phân hệ</th><th>Tuyến / TBA</th><th>CS</th><th>Cột</th><th>Cần</th><th>Linh kiện</th><th>Tổ hợp DT</th><th>Bóng</th><th>CL</th><th>Kích</th><th>Đui</th><th>Chao</th><th>AT16</th><th>AT63</th><th>Ghíp</th><th>Dây(m)</th><th>Tận dụng</th><th>Phát sinh</th><th>Nhật ký duyệt</th></tr>';
+      approved.forEach((r, i) => {
+        html += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.maPhieu) + '</td><td>' + esc(r.thoiGian) + '</td><td>' + esc(r.phanHe) + '</td><td>' + esc(r.tenTuyen) + '</td><td>' + esc(r.congSuat) + '</td><td>' + esc(r.soCot) + '</td><td>' + esc(r.canDen) + '</td><td>' + esc(r.linhKienChinh) + '</td><td>' + esc(r.toHopDuToan) + '</td><td>' + r.bong + '</td><td>' + r.chanLuu + '</td><td>' + r.kichMoi + '</td><td>' + r.duiDen + '</td><td>' + r.boChao + '</td><td>' + r.aptomat16 + '</td><td>' + r.aptomat63 + '</td><td>' + r.ghip + '</td><td>' + r.dayDien + '</td><td>' + (r.suDungTanDung ? 'Có' : '') + '</td><td>' + esc(r.noiDungPhatSinh) + '</td><td>' + esc(r.ghiChuGiamSat) + '</td></tr>';
+      });
+      html += '</table></body></html>';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' }));
+      a.download = 'NghiemThu_ChieuSang_' + ky + '.xls'; a.click();
+      showToast('📥 Đã xuất file Excel!');
+    }
+
+    function openPrintReport() {
+      const approved = getFilteredRecords(true).filter(r => r.trangThai === 'Đã duyệt');
+      const ky = document.getElementById('filterMonth').value;
+      const kyLabel = ky === 'ALL' ? 'Tổng hợp các kỳ' : ('Tháng ' + ky);
+      let totalCost = 0;
+      const rowsHtml = approved.length
+        ? approved.map((r, i) => {
+            const c = estimateRecordCost(r); totalCost += c;
+            return '<tr><td style="text-align:center;">' + (i + 1) + '</td><td>' + esc(r.tenTuyen) + ' — Cột ' + esc(r.soCot) + (r.canDen !== 'Đơn' ? r.canDen : '') + '</td><td style="text-align:center;">' + esc(r.congSuat) + '</td><td>' + esc(r.toHopDuToan || r.linhKienChinh) + '</td><td style="text-align:center;">' + (r.phanHe === 'Chiếu sáng cao áp' ? 1 : (r.slLedKhac || 1)) + '</td>' + (isOwner() ? '<td style="text-align:right;">' + fmtMoney(c) + '</td>' : '') + '<td>' + esc(r.thoiGian) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="' + (isOwner() ? 7 : 6) + '" style="text-align:center;">Chưa có phiếu Đã nghiệm thu CĐT trong kỳ.</td></tr>';
+
+      const docHtml =
+        '<div style="text-align:center;margin-bottom:14px;">' +
+          '<div style="font-weight:bold;font-size:13pt;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>' +
+          '<div style="font-weight:bold;font-size:12pt;text-decoration:underline;">Độc lập - Tự do - Hạnh phúc</div>' +
+          '<h2 style="margin:14px 0 4px;font-size:15pt;">BIÊN BẢN NGHIỆM THU KHỐI LƯỢNG SỬA CHỮA</h2>' +
+          '<div style="font-style:italic;">Hệ thống Chiếu sáng đô thị, Trang trí & Tín hiệu giao thông — Kỳ: ' + esc(kyLabel) + '</div>' +
+          '<div style="font-size:11pt;margin-top:4px;">Ngày lập biên bản: ' + new Date().toLocaleDateString('vi-VN') + '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>STT</th><th>Tuyến đường / Vị trí cột</th><th>Công suất</th><th>Hạng mục nghiệm thu</th><th>SL</th>' + (isOwner() ? '<th>Ước tính (VNĐ)</th>' : '') + '<th>Ngày thực hiện</th></tr></thead><tbody>' +
+          rowsHtml +
+          (isOwner() ? '<tr><td colspan="5" style="text-align:right;font-weight:bold;">TỔNG CỘNG (' + approved.length + ' phiếu):</td><td style="text-align:right;font-weight:bold;">' + fmtMoney(totalCost) + '</td><td></td></tr>' : '') +
+        '</tbody></table>' +
+        '<div style="display:flex;justify-content:space-between;margin-top:26px;text-align:center;gap:10px;">' +
+          '<div style="width:32%;"><b>ĐẠI DIỆN ĐỘI THI CÔNG</b><br><i style="font-size:10.5pt;">(Ký, ghi rõ họ tên)</i><div style="height:68px;"></div></div>' +
+          '<div style="width:32%;"><b>GIÁM SÁT NHÀ THẦU</b><br><i style="font-size:10.5pt;">(Ký, ghi rõ họ tên)</i><div style="height:68px;"></div></div>' +
+          '<div style="width:32%;"><b>GIÁM SÁT CHỦ ĐẦU TƯ</b><br><i style="font-size:10.5pt;">(Ký, đóng dấu xác nhận)</i><div style="height:68px;"></div></div>' +
+        '</div>';
+
+      document.getElementById('printPreviewContent').innerHTML = docHtml;
+      document.getElementById('printArea').innerHTML = docHtml;
+      document.getElementById('printModal').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
