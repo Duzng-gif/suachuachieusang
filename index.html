@@ -10,9 +10,9 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
   <title>Giám sát Sửa chữa Chiếu sáng & Giao thông</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" crossorigin=""></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF" crossorigin="anonymous"></script>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -971,7 +971,10 @@
         pill.textContent = '👷 ' + user.fullName;
       }
 
-      document.getElementById('doiSuaChua').value = user.fullName;
+      const doiInp = document.getElementById('doiSuaChua');
+      doiInp.value = user.fullName;
+      doiInp.readOnly = !isSupervisor();
+      doiInp.style.background = isSupervisor() ? '' : '#f1f5f9';
       document.getElementById('modeSwitchWrap').classList.toggle('hidden', !isSupervisor());
       document.getElementById('tabAdminBtnDesktop').classList.toggle('hidden', !isOwner());
       document.getElementById('tabAdminBtnMob').classList.toggle('hidden', !isOwner());
@@ -996,7 +999,7 @@
       const o = document.getElementById('pw_old').value.trim();
       const n = document.getElementById('pw_new').value.trim();
       const c = document.getElementById('pw_confirm').value.trim();
-      if (!o || n.length < 4) { showToast('⚠️ Mật khẩu mới tối thiểu 4 ký tự'); return; }
+      if (!o || n.length < 6) { showToast('⚠️ Mật khẩu mới tối thiểu 6 ký tự'); return; }
       if (n !== c) { showToast('⚠️ Mật khẩu nhập lại không khớp'); return; }
       setLoading(true);
       apiCall('changeMyPassword', { oldPassword: o, newPassword: n })
@@ -1027,13 +1030,35 @@
     function esc(s) {
       return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+    function jsAttrEsc(s) {
+      return esc(String(s == null ? '' : s)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '\\"')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/</g, '\\x3c')
+        .replace(/>/g, '\\x3e'));
+    }
+    function excelEsc(s) {
+      let str = String(s == null ? '' : s);
+      if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;
+      return esc(str);
+    }
+    function safeDriveUrl(url) {
+      const s = String(url || '').trim();
+      return /^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(s) ? s : '';
+    }
     function fmtMoney(n) { return (Number(n) || 0).toLocaleString('vi-VN') + ' đ'; }
     function driveThumb(url) {
-      const m = String(url || '').match(/\/d\/([a-zA-Z0-9_-]+)/);
-      return m ? ('https://lh3.googleusercontent.com/d/' + m[1] + '=w800') : url;
+      const safe = safeDriveUrl(url);
+      if (!safe) return '';
+      const m = safe.match(/\/d\/([a-zA-Z0-9_-]+)/);
+      return m ? ('https://lh3.googleusercontent.com/d/' + m[1] + '=w800') : safe;
     }
     function driveFallback(img, url) {
-      const m = String(url || '').match(/\/d\/([a-zA-Z0-9_-]+)/);
+      const safe = safeDriveUrl(url);
+      const m = safe.match(/\/d\/([a-zA-Z0-9_-]+)/);
       if (m && !img.dataset.tried) { img.dataset.tried = '1'; img.src = 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w1000'; }
     }
     function statusBadgeClass(st) {
@@ -1152,7 +1177,7 @@
       box.innerHTML = list.map(r => {
         const cotTag = r.soCot + (r.canDen && r.canDen !== 'Đơn' ? ' (' + r.canDen + ')' : '');
         const isRedo = r.trangThai === 'Yêu cầu làm lại';
-        return '<div class="ticket-item ' + statusCardClass(r.trangThai) + '" style="cursor:pointer;" onclick="openTicketDetailModal(\'' + esc(r.maPhieu) + '\')">' +
+        return '<div class="ticket-item ' + statusCardClass(r.trangThai) + '" style="cursor:pointer;" onclick="openTicketDetailModal(\'' + jsAttrEsc(r.maPhieu) + '\')">' +
           '<div class="ticket-top">' +
             '<div><b>' + esc(r.maPhieu) + '</b> • <b style="color:var(--primary-dark);">' + esc(r.tenTuyen) + ' — Cột ' + esc(cotTag) + '</b> <span class="badge b-power">' + esc(r.congSuat) + '</span></div>' +
             '<span class="badge ' + statusBadgeClass(r.trangThai) + '">' + esc(r.trangThai) + '</span>' +
@@ -1161,7 +1186,7 @@
           (r.ghiChuGiamSat ? '<div style="font-size:12.5px; color:#9a3412; background:#fff7ed; padding:6px 9px; border-radius:7px; margin-bottom:8px;">💬 ' + esc(r.ghiChuGiamSat) + '</div>' : '') +
           '<div style="display:flex; justify-content:space-between; align-items:center;">' +
             '<span style="font-size:12px; color:var(--muted);">' + ((r.anhTruoc || r.anhSau) ? '📷 Có ảnh hiện trường' : '📷 Không có ảnh') + '</span>' +
-            '<button class="btn ' + (isRedo ? 'btn-warning' : 'btn-outline') + ' btn-xs" onclick="event.stopPropagation(); openTicketDetailModal(\'' + esc(r.maPhieu) + '\')">' +
+            '<button class="btn ' + (isRedo ? 'btn-warning' : 'btn-outline') + ' btn-xs" onclick="event.stopPropagation(); openTicketDetailModal(\'' + jsAttrEsc(r.maPhieu) + '\')">' +
               (isRedo ? '🔄 Xem & Bổ sung gửi lại' : '👁️ Xem chi tiết phiếu') +
             '</button>' +
           '</div>' +
@@ -1189,11 +1214,13 @@
       if (r.dayDien > 0) extras.push('Dây điện: ' + r.dayDien + 'm');
 
       let photosHtml = '';
-      if (r.anhTruoc) {
-        photosHtml += '<div class="thumb-card"><img class="thumb-img" style="width:180px;height:130px;" src="' + esc(driveThumb(r.anhTruoc)) + '" onerror="driveFallback(this,\'' + esc(r.anhTruoc) + '\')" onclick="openImgModal(this.src,\'Ảnh TRƯỚC - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhTruoc) + '\')"><span class="thumb-tag">TRƯỚC SỬA</span></div>';
+      const safeTruoc = safeDriveUrl(r.anhTruoc);
+      const safeSau = safeDriveUrl(r.anhSau);
+      if (safeTruoc) {
+        photosHtml += '<div class="thumb-card"><img class="thumb-img" style="width:180px;height:130px;" src="' + esc(driveThumb(safeTruoc)) + '" onerror="driveFallback(this,\'' + jsAttrEsc(safeTruoc) + '\')" onclick="openImgModal(this.src,\'Ảnh TRƯỚC - ' + jsAttrEsc(r.maPhieu) + '\',\'' + jsAttrEsc(safeTruoc) + '\')"><span class="thumb-tag">TRƯỚC SỬA</span></div>';
       }
-      if (r.anhSau) {
-        photosHtml += '<div class="thumb-card"><img class="thumb-img" style="width:180px;height:130px;" src="' + esc(driveThumb(r.anhSau)) + '" onerror="driveFallback(this,\'' + esc(r.anhSau) + '\')" onclick="openImgModal(this.src,\'Ảnh SAU - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhSau) + '\')"><span class="thumb-tag">SAU SỬA</span></div>';
+      if (safeSau) {
+        photosHtml += '<div class="thumb-card"><img class="thumb-img" style="width:180px;height:130px;" src="' + esc(driveThumb(safeSau)) + '" onerror="driveFallback(this,\'' + jsAttrEsc(safeSau) + '\')" onclick="openImgModal(this.src,\'Ảnh SAU - ' + jsAttrEsc(r.maPhieu) + '\',\'' + jsAttrEsc(safeSau) + '\')"><span class="thumb-tag">SAU SỬA</span></div>';
       }
 
       const redoSection = r.trangThai === 'Yêu cầu làm lại'
@@ -1204,7 +1231,7 @@
               '<div><label>Cập nhật ảnh SAU (nếu cần)</label><input type="file" accept="image/*" capture="environment" onchange="handleResubmitPhoto(this,\'sau\')"></div>' +
             '</div>' +
             '<div style="margin-top:10px;"><label>Nội dung giải trình bổ sung *</label><input type="text" id="resub_note" placeholder="VD: Đã chụp lại rõ số cột 8P và ảnh đèn sáng..."></div>' +
-            '<button class="btn btn-warning btn-block" style="margin-top:10px;" onclick="submitCrewResubmit(\'' + esc(r.maPhieu) + '\')">📤 Gửi lại phiếu cho Giám sát</button>' +
+            '<button class="btn btn-warning btn-block" style="margin-top:10px;" onclick="submitCrewResubmit(\'' + jsAttrEsc(r.maPhieu) + '\')">📤 Gửi lại phiếu cho Giám sát</button>' +
           '</div>'
         : '<div class="alert alert-info" style="margin-top:12px;">🔒 Chế độ xem chi tiết (Chỉ đọc — Đội sửa chữa không thể xóa hoặc tự phê duyệt phiếu đã gửi).</div>';
 
@@ -1223,7 +1250,7 @@
           '<div><b>Thời gian:</b> ' + esc(r.thoiGian) + '</div>' +
           '<div><b>Đội thực hiện:</b> ' + esc(r.doiSuaChua) + '</div>' +
           '<div><b>Phân hệ / CS:</b> ' + esc(r.phanHe) + ' (' + esc(r.congSuat) + ')</div>' +
-          '<div><b>Tọa độ GPS:</b> ' + (r.gps ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(r.gps) + '" target="_blank">' + esc(r.gps) + ' ↗</a>' : 'Chưa có') + '</div>' +
+          '<div><b>Tọa độ GPS:</b> ' + (r.gps ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(r.gps) + '" target="_blank" rel="noopener noreferrer">' + esc(r.gps) + ' ↗</a>' : 'Chưa có') + '</div>' +
           '<div style="grid-column:1/-1;"><b>Vật tư / Linh kiện:</b> ' + esc(r.linhKienChinh) + (r.toHopDuToan ? ' → <b>[' + esc(r.toHopDuToan) + ']</b>' : '') + '</div>' +
           (extras.length ? '<div style="grid-column:1/-1;"><b>Phụ kiện cột:</b> ' + esc(extras.join(' | ')) + '</div>' : '') +
           (r.coPhatSinh ? '<div style="grid-column:1/-1; color:#9a3412;"><b>⚠️ Phát sinh:</b> ' + esc(r.noiDungPhatSinh) + ' (' + esc(r.slPhatSinh) + ') ' + esc(r.ghiChuPhatSinh) + '</div>' : '') +
@@ -1470,9 +1497,11 @@
       document.getElementById(which === 'truoc' ? 'btnDelTruoc' : 'btnDelSau').classList.add('hidden');
     }
     function openImgModal(src, caption, driveUrl) {
-      document.getElementById('modalImg').src = src;
+      const safeSrc = safeDriveUrl(src) || (String(src || '').indexOf('data:image/') === 0 ? src : '');
+      const safeLink = safeDriveUrl(driveUrl);
+      document.getElementById('modalImg').src = safeSrc;
       document.getElementById('modalCaption').textContent = caption || 'Ảnh hiện trường';
-      document.getElementById('modalDriveLink').innerHTML = driveUrl ? '<a href="' + esc(driveUrl) + '" target="_blank" class="btn btn-outline btn-sm">🔗 Mở ảnh gốc Google Drive</a>' : '';
+      document.getElementById('modalDriveLink').innerHTML = safeLink ? '<a href="' + esc(safeLink) + '" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">🔗 Mở ảnh gốc Google Drive</a>' : '';
       document.getElementById('imgModal').classList.remove('hidden');
     }
 
@@ -1575,7 +1604,7 @@
       document.getElementById('crewTasksList').innerHTML = openTasks.map(t =>
         '<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; margin-bottom:8px;">' +
         '<div><span class="badge ' + (t.mucDo === 'Khẩn cấp' ? 'b-urgent' : 'b-normal') + '">' + esc(t.mucDo) + '</span> <b>' + esc(t.maViec) + ' • ' + esc(t.tenTuyen) + ' — Cột ' + esc(t.soCot) + '</b><div style="font-size:12px;color:#7f1d1d;">📝 ' + esc(t.noiDung) + ' • ⏰ Hạn: ' + esc(t.hanXuLy) + '</div></div>' +
-        '<button class="btn btn-danger btn-sm" onclick="acceptTask(\'' + esc(t.maViec) + '\')">⚡ Nhận xử lý</button></div>'
+        '<button class="btn btn-danger btn-sm" onclick="acceptTask(\'' + jsAttrEsc(t.maViec) + '\')">⚡ Nhận xử lý</button></div>'
       ).join('');
     }
     function acceptTask(maViec) {
@@ -1702,27 +1731,29 @@
 
       html += list.map(r => {
         const cotTag = r.soCot + (r.canDen && r.canDen !== 'Đơn' ? ' (' + r.canDen + ')' : '');
-        const gpsLink = r.gps && r.gps.indexOf(',') !== -1 ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(r.gps) + '" target="_blank" style="color:var(--primary);font-weight:600;text-decoration:none;">📍 ' + esc(r.gps) + ' ↗</a>' : '<span>📍 Chưa có GPS</span>';
+        const gpsLink = r.gps && r.gps.indexOf(',') !== -1 ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(r.gps) + '" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:600;text-decoration:none;">📍 ' + esc(r.gps) + ' ↗</a>' : '<span>📍 Chưa có GPS</span>';
         const canSelect = isOwner() ? (r.trangThai !== 'Đã duyệt') : isPendingContractor(r.trangThai);
         const lockedForContractor = isContractorSup() && r.trangThai === 'Đã duyệt';
 
         let thumbs = '';
-        if (r.anhTruoc) thumbs += '<div class="thumb-card"><img class="thumb-img" src="' + esc(driveThumb(r.anhTruoc)) + '" onerror="driveFallback(this,\'' + esc(r.anhTruoc) + '\')" onclick="openImgModal(this.src,\'Ảnh TRƯỚC - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhTruoc) + '\')"><span class="thumb-tag">TRƯỚC</span></div>';
-        if (r.anhSau) thumbs += '<div class="thumb-card"><img class="thumb-img" src="' + esc(driveThumb(r.anhSau)) + '" onerror="driveFallback(this,\'' + esc(r.anhSau) + '\')" onclick="openImgModal(this.src,\'Ảnh SAU - ' + esc(r.maPhieu) + '\',\'' + esc(r.anhSau) + '\')"><span class="thumb-tag">SAU</span></div>';
+        const safeTruoc = safeDriveUrl(r.anhTruoc);
+        const safeSau = safeDriveUrl(r.anhSau);
+        if (safeTruoc) thumbs += '<div class="thumb-card"><img class="thumb-img" src="' + esc(driveThumb(safeTruoc)) + '" onerror="driveFallback(this,\'' + jsAttrEsc(safeTruoc) + '\')" onclick="openImgModal(this.src,\'Ảnh TRƯỚC - ' + jsAttrEsc(r.maPhieu) + '\',\'' + jsAttrEsc(safeTruoc) + '\')"><span class="thumb-tag">TRƯỚC</span></div>';
+        if (safeSau) thumbs += '<div class="thumb-card"><img class="thumb-img" src="' + esc(driveThumb(safeSau)) + '" onerror="driveFallback(this,\'' + jsAttrEsc(safeSau) + '\')" onclick="openImgModal(this.src,\'Ảnh SAU - ' + jsAttrEsc(r.maPhieu) + '\',\'' + jsAttrEsc(safeSau) + '\')"><span class="thumb-tag">SAU</span></div>';
 
         let actionBtns = '';
         if (isOwner()) {
           actionBtns =
-            '<button class="btn btn-success btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Đã duyệt\')">✅ Nghiệm thu CĐT</button>' +
-            '<button class="btn btn-primary btn-sm" onclick="openEditModal(\'' + esc(r.maPhieu) + '\')">✏️ Hiệu chỉnh</button>' +
-            '<button class="btn btn-warning btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Yêu cầu làm lại\')">↩️ Trả làm lại</button>' +
-            '<button class="btn btn-danger btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Từ chối\')">❌ Từ chối</button>' +
-            '<button class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fca5a5;" onclick="deleteTicketOwner(\'' + esc(r.maPhieu) + '\')">🗑️ Xóa</button>';
+            '<button class="btn btn-success btn-sm" onclick="changeStatus(\'' + jsAttrEsc(r.maPhieu) + '\',\'Đã duyệt\')">✅ Nghiệm thu CĐT</button>' +
+            '<button class="btn btn-primary btn-sm" onclick="openEditModal(\'' + jsAttrEsc(r.maPhieu) + '\')">✏️ Hiệu chỉnh</button>' +
+            '<button class="btn btn-warning btn-sm" onclick="changeStatus(\'' + jsAttrEsc(r.maPhieu) + '\',\'Yêu cầu làm lại\')">↩️ Trả làm lại</button>' +
+            '<button class="btn btn-danger btn-sm" onclick="changeStatus(\'' + jsAttrEsc(r.maPhieu) + '\',\'Từ chối\')">❌ Từ chối</button>' +
+            '<button class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fca5a5;" onclick="deleteTicketOwner(\'' + jsAttrEsc(r.maPhieu) + '\')">🗑️ Xóa</button>';
         } else if (!lockedForContractor) {
           actionBtns =
-            '<button class="btn btn-teal btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Chờ CĐT duyệt\')">📤 Xác nhận trình CĐT</button>' +
-            '<button class="btn btn-primary btn-sm" onclick="openEditModal(\'' + esc(r.maPhieu) + '\')">✏️ Hiệu chỉnh</button>' +
-            '<button class="btn btn-warning btn-sm" onclick="changeStatus(\'' + esc(r.maPhieu) + '\',\'Yêu cầu làm lại\')">↩️ Trả tổ làm lại</button>';
+            '<button class="btn btn-teal btn-sm" onclick="changeStatus(\'' + jsAttrEsc(r.maPhieu) + '\',\'Chờ CĐT duyệt\')">📤 Xác nhận trình CĐT</button>' +
+            '<button class="btn btn-primary btn-sm" onclick="openEditModal(\'' + jsAttrEsc(r.maPhieu) + '\')">✏️ Hiệu chỉnh</button>' +
+            '<button class="btn btn-warning btn-sm" onclick="changeStatus(\'' + jsAttrEsc(r.maPhieu) + '\',\'Yêu cầu làm lại\')">↩️ Trả tổ làm lại</button>';
         } else {
           actionBtns = '<span class="badge b-approved">🔒 Đã được Chủ đầu tư nghiệm thu khóa cứng</span>';
         }
@@ -1730,7 +1761,7 @@
         return '<div class="ticket-item ' + statusCardClass(r.trangThai) + (r.canhBaoLapLoi ? ' st-repeat' : '') + '">' +
           '<div class="ticket-top">' +
             '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-              (canSelect ? '<input type="checkbox" ' + (selectedTicketIds[r.maPhieu] ? 'checked' : '') + ' onchange="toggleSelectOne(\'' + esc(r.maPhieu) + '\',this.checked)" style="width:17px;height:17px;">' : '') +
+              (canSelect ? '<input type="checkbox" ' + (selectedTicketIds[r.maPhieu] ? 'checked' : '') + ' onchange="toggleSelectOne(\'' + jsAttrEsc(r.maPhieu) + '\',this.checked)" style="width:17px;height:17px;">' : '') +
               '<b>' + esc(r.maPhieu) + '</b> • <b style="color:var(--primary-dark);">' + esc(r.tenTuyen) + ' — Cột ' + esc(cotTag) + '</b> ' +
               '<span class="badge b-power">' + esc(r.congSuat || r.phanHe) + '</span>' +
               (r.canhBaoLapLoi ? '<span class="badge b-repeat">🔥 ' + esc(r.canhBaoLapLoi) + '</span>' : '') +
@@ -1983,7 +2014,7 @@
       const activeRoutes = allRoutes.filter(r => r.trangThai !== 'Đã bàn giao' && r.trangThai !== 'Tạm dừng');
       const rows = allTasks.length
         ? '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã việc</th><th>Vị trí</th><th>Mức độ</th><th>Nội dung</th><th>Hạn SLA</th><th>Trạng thái</th><th></th></tr></thead><tbody>' +
-          allTasks.map(t => '<tr><td><b>' + esc(t.maViec) + '</b><div style="font-size:11px;color:#64748b;">' + esc(t.thoiGianGiao) + '</div></td><td><b>' + esc(t.tenTuyen) + '</b> — Cột ' + esc(t.soCot) + '</td><td><span class="badge ' + (t.mucDo === 'Khẩn cấp' ? 'b-urgent' : 'b-normal') + '">' + esc(t.mucDo) + '</span></td><td>' + esc(t.noiDung) + '</td><td style="font-size:12px;">' + esc(t.hanXuLy) + '</td><td><span class="badge ' + (t.trangThai === 'Đã xử lý' ? 'b-approved' : (t.trangThai === 'Đã hủy' ? 'b-rejected' : 'b-pending')) + '">' + esc(t.trangThai) + '</span></td><td>' + (t.trangThai === 'Chờ xử lý' ? '<button class="btn btn-outline btn-xs" onclick="cancelTask(\'' + esc(t.maViec) + '\')">Hủy</button>' : '—') + '</td></tr>').join('') +
+          allTasks.map(t => '<tr><td><b>' + esc(t.maViec) + '</b><div style="font-size:11px;color:#64748b;">' + esc(t.thoiGianGiao) + '</div></td><td><b>' + esc(t.tenTuyen) + '</b> — Cột ' + esc(t.soCot) + '</td><td><span class="badge ' + (t.mucDo === 'Khẩn cấp' ? 'b-urgent' : 'b-normal') + '">' + esc(t.mucDo) + '</span></td><td>' + esc(t.noiDung) + '</td><td style="font-size:12px;">' + esc(t.hanXuLy) + '</td><td><span class="badge ' + (t.trangThai === 'Đã xử lý' ? 'b-approved' : (t.trangThai === 'Đã hủy' ? 'b-rejected' : 'b-pending')) + '">' + esc(t.trangThai) + '</span></td><td>' + (t.trangThai === 'Chờ xử lý' ? '<button class="btn btn-outline btn-xs" onclick="cancelTask(\'' + jsAttrEsc(t.maViec) + '\')">Hủy</button>' : '—') + '</td></tr>').join('') +
           '</tbody></table></div>'
         : '<div class="empty-state">Chưa có lệnh giao việc nào.</div>';
 
@@ -2016,15 +2047,15 @@
           '<td><span class="role-pill ' + roleCls + '" style="padding:2px 8px;font-size:11px;">' + esc(a.roleLabel) + '</span></td>' +
           '<td><span class="badge ' + (isLocked ? 'b-rejected' : 'b-approved') + '">' + esc(a.trangThai) + '</span></td>' +
           '<td style="display:flex;gap:5px;flex-wrap:wrap;">' +
-            '<button class="btn btn-outline btn-xs" onclick="adminResetPw(\'' + esc(a.username) + '\')">🔑 Đặt lại MK</button>' +
-            (a.username !== currentUser.username ? '<button class="btn btn-outline btn-xs" onclick="adminToggleAcc(\'' + esc(a.username) + '\')">' + (isLocked ? '🔓 Mở' : '🔒 Khóa') + '</button>' : '<span style="font-size:11px;color:#64748b;">(Bạn)</span>') +
+            '<button class="btn btn-outline btn-xs" onclick="adminResetPw(\'' + jsAttrEsc(a.username) + '\')">🔑 Đặt lại MK</button>' +
+            (a.username !== currentUser.username ? '<button class="btn btn-outline btn-xs" onclick="adminToggleAcc(\'' + jsAttrEsc(a.username) + '\')">' + (isLocked ? '🔓 Mở' : '🔒 Khóa') + '</button>' : '<span style="font-size:11px;color:#64748b;">(Bạn)</span>') +
           '</td></tr>';
       }).join('');
 
       const routeTable = '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã</th><th>Tên tuyến / TBA</th><th>Phân hệ</th><th>CS</th><th>Trạng thái</th><th></th></tr></thead><tbody>' +
         allRoutes.map(r => {
           const isH = r.trangThai === 'Đã bàn giao' || r.trangThai === 'Tạm dừng';
-          return '<tr style="' + (isH ? 'opacity:0.6;' : '') + '"><td><b>' + esc(r.maTuyen) + '</b></td><td><b>' + esc(r.tenTuyen) + '</b></td><td>' + esc(r.phanHe) + '</td><td>' + esc(r.congSuat) + '</td><td><span class="badge ' + (isH ? 'b-rejected' : 'b-approved') + '">' + esc(r.trangThai) + '</span></td><td><button class="btn btn-outline btn-xs" onclick="toggleRouteSoftStatus(\'' + esc(r.maTuyen) + '\')">' + (isH ? '♻️ Khôi phục' : '🔒 Ẩn mềm') + '</button></td></tr>';
+          return '<tr style="' + (isH ? 'opacity:0.6;' : '') + '"><td><b>' + esc(r.maTuyen) + '</b></td><td><b>' + esc(r.tenTuyen) + '</b></td><td>' + esc(r.phanHe) + '</td><td>' + esc(r.congSuat) + '</td><td><span class="badge ' + (isH ? 'b-rejected' : 'b-approved') + '">' + esc(r.trangThai) + '</span></td><td><button class="btn btn-outline btn-xs" onclick="toggleRouteSoftStatus(\'' + jsAttrEsc(r.maTuyen) + '\')">' + (isH ? '♻️ Khôi phục' : '🔒 Ẩn mềm') + '</button></td></tr>';
         }).join('') + '</tbody></table></div>';
 
       const budgetTable = '<div class="table-wrap"><table class="compact-table"><thead><tr><th>Mã CV</th><th>CS</th><th>Hạng mục</th><th style="width:90px;">Trần KL</th><th style="width:125px;">Đơn giá</th><th></th></tr></thead><tbody>' +
@@ -2044,7 +2075,7 @@
             '<div><label>Tên đăng nhập / SĐT *</label><input type="text" id="ac_user" placeholder="VD: to2, giamsat_nt..."></div>' +
             '<div><label>Họ tên / Tên đơn vị *</label><input type="text" id="ac_name" placeholder="VD: Tổ sửa chữa 2"></div>' +
             '<div><label>Vai trò phân quyền *</label><select id="ac_role"><option value="CREW">👷 Đội sửa chữa</option><option value="CONTRACTOR_SUP">🔧 Giám sát Nhà thầu</option><option value="OWNER_ADMIN">🏛️ Giám sát Chủ đầu tư (Cao nhất)</option></select></div>' +
-            '<div><label>Mật khẩu khởi tạo *</label><input type="text" id="ac_pass" placeholder="Tối thiểu 4 ký tự..."></div>' +
+            '<div><label>Mật khẩu khởi tạo *</label><input type="text" id="ac_pass" placeholder="Tối thiểu 6 ký tự..."></div>' +
           '</div>' +
           '<div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:flex-end;">' +
             '<div style="width:220px;"><label>Số điện thoại (tùy chọn)</label><input type="text" id="ac_phone" placeholder="09xx..."></div>' +
@@ -2080,7 +2111,7 @@
       }).catch(err => { setLoading(false); showToast('❌ ' + err.message); });
     }
     function adminResetPw(username) {
-      const pw = prompt('Nhập mật khẩu mới cho tài khoản "' + username + '" (tối thiểu 4 ký tự):');
+      const pw = prompt('Nhập mật khẩu mới cho tài khoản "' + username + '" (tối thiểu 6 ký tự):');
       if (!pw) return;
       setLoading(true);
       apiCall('resetAccountPassword', { username: username, newPassword: pw }).then(res => {
@@ -2125,9 +2156,9 @@
       const approved = getFilteredRecords(true).filter(r => r.trangThai === 'Đã duyệt');
       const ky = document.getElementById('filterMonth').value;
       if (!approved.length) { showToast('⚠️ Chưa có phiếu Đã nghiệm thu CĐT để xuất'); return; }
-      let html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>table{border-collapse:collapse;}th,td{border:1px solid #333;padding:5px;font-family:Arial;font-size:11pt;}th{background:#dbeafe;font-weight:bold;}</style></head><body><h2>BẢNG TỔNG HỢP NGHIỆM THU CHIẾU SÁNG & GIAO THÔNG (' + (ky === 'ALL' ? 'Tất cả' : 'Tháng ' + ky) + ')</h2><table><tr><th>STT</th><th>Mã phiếu</th><th>Thời gian</th><th>Phân hệ</th><th>Tuyến / TBA</th><th>CS</th><th>Cột</th><th>Cần</th><th>Linh kiện</th><th>Tổ hợp DT</th><th>Bóng</th><th>CL</th><th>Kích</th><th>Đui</th><th>Chao</th><th>AT16</th><th>AT63</th><th>Ghíp</th><th>Dây(m)</th><th>Tận dụng</th><th>Phát sinh</th><th>Nhật ký duyệt</th></tr>';
+      let html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>table{border-collapse:collapse;}th,td{border:1px solid #333;padding:5px;font-family:Arial;font-size:11pt;}th{background:#dbeafe;font-weight:bold;}</style></head><body><h2>BẢNG TỔNG HỢP NGHIỆM THU CHIẾU SÁNG & GIAO THÔNG (' + (ky === 'ALL' ? 'Tất cả' : 'Tháng ' + esc(ky)) + ')</h2><table><tr><th>STT</th><th>Mã phiếu</th><th>Thời gian</th><th>Phân hệ</th><th>Tuyến / TBA</th><th>CS</th><th>Cột</th><th>Cần</th><th>Linh kiện</th><th>Tổ hợp DT</th><th>Bóng</th><th>CL</th><th>Kích</th><th>Đui</th><th>Chao</th><th>AT16</th><th>AT63</th><th>Ghíp</th><th>Dây(m)</th><th>Tận dụng</th><th>Phát sinh</th><th>Nhật ký duyệt</th></tr>';
       approved.forEach((r, i) => {
-        html += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.maPhieu) + '</td><td>' + esc(r.thoiGian) + '</td><td>' + esc(r.phanHe) + '</td><td>' + esc(r.tenTuyen) + '</td><td>' + esc(r.congSuat) + '</td><td>' + esc(r.soCot) + '</td><td>' + esc(r.canDen) + '</td><td>' + esc(r.linhKienChinh) + '</td><td>' + esc(r.toHopDuToan) + '</td><td>' + r.bong + '</td><td>' + r.chanLuu + '</td><td>' + r.kichMoi + '</td><td>' + r.duiDen + '</td><td>' + r.boChao + '</td><td>' + r.aptomat16 + '</td><td>' + r.aptomat63 + '</td><td>' + r.ghip + '</td><td>' + r.dayDien + '</td><td>' + (r.suDungTanDung ? 'Có' : '') + '</td><td>' + esc(r.noiDungPhatSinh) + '</td><td>' + esc(r.ghiChuGiamSat) + '</td></tr>';
+        html += '<tr><td>' + (i + 1) + '</td><td>' + excelEsc(r.maPhieu) + '</td><td>' + excelEsc(r.thoiGian) + '</td><td>' + excelEsc(r.phanHe) + '</td><td>' + excelEsc(r.tenTuyen) + '</td><td>' + excelEsc(r.congSuat) + '</td><td>' + excelEsc(r.soCot) + '</td><td>' + excelEsc(r.canDen) + '</td><td>' + excelEsc(r.linhKienChinh) + '</td><td>' + excelEsc(r.toHopDuToan) + '</td><td>' + r.bong + '</td><td>' + r.chanLuu + '</td><td>' + r.kichMoi + '</td><td>' + r.duiDen + '</td><td>' + r.boChao + '</td><td>' + r.aptomat16 + '</td><td>' + r.aptomat63 + '</td><td>' + r.ghip + '</td><td>' + r.dayDien + '</td><td>' + (r.suDungTanDung ? 'Có' : '') + '</td><td>' + excelEsc(r.noiDungPhatSinh) + '</td><td>' + excelEsc(r.ghiChuGiamSat) + '</td></tr>';
       });
       html += '</table></body></html>';
       const a = document.createElement('a');
@@ -2144,7 +2175,7 @@
       const rowsHtml = approved.length
         ? approved.map((r, i) => {
             const c = estimateRecordCost(r); totalCost += c;
-            return '<tr><td style="text-align:center;">' + (i + 1) + '</td><td>' + esc(r.tenTuyen) + ' — Cột ' + esc(r.soCot) + (r.canDen !== 'Đơn' ? r.canDen : '') + '</td><td style="text-align:center;">' + esc(r.congSuat) + '</td><td>' + esc(r.toHopDuToan || r.linhKienChinh) + '</td><td style="text-align:center;">' + (r.phanHe === 'Chiếu sáng cao áp' ? 1 : (r.slLedKhac || 1)) + '</td>' + (isOwner() ? '<td style="text-align:right;">' + fmtMoney(c) + '</td>' : '') + '<td>' + esc(r.thoiGian) + '</td></tr>';
+            return '<tr><td style="text-align:center;">' + (i + 1) + '</td><td>' + esc(r.tenTuyen) + ' — Cột ' + esc(r.soCot) + (r.canDen !== 'Đơn' ? esc(r.canDen) : '') + '</td><td style="text-align:center;">' + esc(r.congSuat) + '</td><td>' + esc(r.toHopDuToan || r.linhKienChinh) + '</td><td style="text-align:center;">' + (r.phanHe === 'Chiếu sáng cao áp' ? 1 : (r.slLedKhac || 1)) + '</td>' + (isOwner() ? '<td style="text-align:right;">' + fmtMoney(c) + '</td>' : '') + '<td>' + esc(r.thoiGian) + '</td></tr>';
           }).join('')
         : '<tr><td colspan="' + (isOwner() ? 7 : 6) + '" style="text-align:center;">Chưa có phiếu Đã nghiệm thu CĐT trong kỳ.</td></tr>';
 

@@ -9,6 +9,10 @@ const CONFIG = {
   DEFAULT_FOLDER_NAME: 'Anh_SuaChua_ChieuSang',
   PASSWORD_SALT: 'GS_CHIEUSANG_V3_2026_SALT',
   SESSION_TTL_MS: 7 * 24 * 60 * 60 * 1000, // 7 ngày
+  MIN_PASSWORD_LENGTH: 6,
+  LOGIN_MAX_ATTEMPTS: 5,
+  LOGIN_LOCKOUT_SECONDS: 600, // 10 phút
+  MAX_IMAGE_BYTES: 3 * 1024 * 1024, // 3 MB
 
   SHEETS: {
     ROUTES: 'DM_Tuyen',
@@ -22,6 +26,17 @@ const CONFIG = {
     SUM_150: 'TH_150W',
     SUM_125: 'TH_125W'
   }
+};
+
+const ALLOWED_IMAGE_MIMES = {
+  'image/jpeg': true,
+  'image/png': true,
+  'image/webp': true
+};
+
+const ALLOWED_STATUSES_BY_ROLE = {
+  OWNER_ADMIN: ['Chờ nhà thầu duyệt', 'Chờ CĐT duyệt', 'Đã duyệt', 'Yêu cầu làm lại', 'Từ chối'],
+  CONTRACTOR_SUP: ['Chờ nhà thầu duyệt', 'Chờ CĐT duyệt', 'Yêu cầu làm lại']
 };
 
 const ROLES = {
@@ -154,13 +169,10 @@ function onOpen() {
 
 function doGet(e) {
   ensureInitialized_();
-  if (e && e.parameter && e.parameter.action) {
-    return handleApiRequest_(e.parameter.action, e.parameter);
-  }
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Giám sát Sửa chữa Chiếu sáng & Giao thông')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
 function doPost(e) {
@@ -170,7 +182,8 @@ function doPost(e) {
     const body = JSON.parse(raw);
     return handleApiRequest_(body.action, body.payload || {});
   } catch (err) {
-    return jsonResponse_({ success: false, message: String(err && err.message ? err.message : err) });
+    Logger.log('doPost parse error: ' + err);
+    return jsonResponse_({ success: false, message: 'Dữ liệu yêu cầu không hợp lệ.' });
   }
 }
 
@@ -197,11 +210,12 @@ function handleApiRequest_(action, payload) {
       case 'resetAccountPassword': result = resetAccountPassword(payload); break;
       case 'toggleAccountStatus': result = toggleAccountStatus(payload); break;
       default:
-        result = { success: false, message: 'Unknown action: ' + action };
+        result = { success: false, message: 'Hành động không được hỗ trợ.' };
     }
     return jsonResponse_(result);
   } catch (err) {
-    return jsonResponse_({ success: false, message: String(err && err.message ? err.message : err) });
+    Logger.log('handleApiRequest_ error [' + action + ']: ' + err);
+    return jsonResponse_({ success: false, message: 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.' });
   }
 }
 
@@ -279,11 +293,15 @@ function setupDatabase(silent) {
 
   let shAcc = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
   if (!shAcc) {
+    const props = PropertiesService.getScriptProperties();
+    if (!props.getProperty('PASSWORD_SALT')) {
+      props.setProperty('PASSWORD_SALT', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
+    }
     shAcc = ss.insertSheet(CONFIG.SHEETS.ACCOUNTS);
     shAcc.getRange(1, 1, 1, ACCOUNT_HEADERS.length).setValues([ACCOUNT_HEADERS]);
     const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
     const today = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy');
-    const initPin = PropertiesService.getScriptProperties().getProperty('SUPERVISOR_PIN') || '123456';
+    const initPin = props.getProperty('SUPERVISOR_PIN') || '123456';
     const defaultAccounts = [
       ['chudautu', hashPassword_('chudautu', initPin), 'Cán bộ Giám sát Chủ đầu tư', ROLES.OWNER, '', 'Hoạt động', today],
       ['nhathau', hashPassword_('nhathau', '123456'), 'Giám sát Nhà thầu thi công', ROLES.CONTRACTOR, '', 'Hoạt động', today],
@@ -310,9 +328,77 @@ function styleHeader_(sheet, numCols, bgHex) {
   sheet.setRowHeight(1, 30);
 }
 
+/* ==================== TIỆN ÍCH BẢO MẬT & CHỐNG FORMULA INJECTION ==================== */
+function getPasswordSalt_() {
+  return PropertiesService.getScriptProperties().getProperty('PASSWORD_SALT') || CONFIG.PASSWORD_SALT;
+}
+
+function sanitizeSheetCell_(val, maxLen) {
+  let s = String(val == null ? '' : val).trim();
+  const limit = maxLen || 2000;
+  if (s.length > limit) s = s.substring(0, limit);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return s;
+}
+
+function sanitizeGps_(gpsStr) {
+  const s = String(gpsStr || '').trim();
+  const m = s.match(/^(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (!m) return '';
+  const lat = Number(m[1]), lng = Number(m[2]);
+  if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return '';
+  return lat.toFixed(6) + ', ' + lng.toFixed(6);
+}
+
+function getNextSequence_(propKey, minFloor) {
+  const props = PropertiesService.getScriptProperties();
+  const prev = Number(props.getProperty(propKey)) || 0;
+  const next = Math.max(prev + 1, Number(minFloor) || 1);
+  props.setProperty(propKey, String(next));
+  return next;
+}
+
+function revokeUserSessions_(username, exceptToken) {
+  const target = String(username || '').trim().toLowerCase();
+  const keepKey = exceptToken ? ('SESS_' + String(exceptToken).trim()) : '';
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const now = Date.now();
+  Object.keys(all).forEach(k => {
+    if (k.indexOf('SESS_') !== 0) return;
+    if (keepKey && k === keepKey) return;
+    try {
+      const obj = JSON.parse(all[k]);
+      if (!obj || !obj.exp || now > obj.exp || String(obj.username || '').toLowerCase() === target) {
+        props.deleteProperty(k);
+      }
+    } catch (e) {
+      props.deleteProperty(k);
+    }
+  });
+}
+
+function cleanupExpiredSessions_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('SESS_CLEANUP_RAN')) return;
+  cache.put('SESS_CLEANUP_RAN', '1', 1800); // Chạy tối đa 1 lần mỗi 30 phút
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const now = Date.now();
+  Object.keys(all).forEach(k => {
+    if (k.indexOf('SESS_') !== 0) return;
+    try {
+      const obj = JSON.parse(all[k]);
+      if (!obj || !obj.exp || now > obj.exp) props.deleteProperty(k);
+    } catch (e) {
+      props.deleteProperty(k);
+    }
+  });
+}
+
 /* ==================== XÁC THỰC TÀI KHOẢN & PHÂN QUYỀN 3 CẤP ==================== */
 function hashPassword_(username, rawPassword) {
-  const input = String(username || '').trim().toLowerCase() + ':' + String(rawPassword || '').trim() + ':' + CONFIG.PASSWORD_SALT;
+  const input = String(username || '').trim().toLowerCase() + ':' + String(rawPassword || '').trim() + ':' + getPasswordSalt_();
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input, Utilities.Charset.UTF_8);
   return bytes.map(b => ('0' + ((b < 0 ? b + 256 : b)).toString(16)).slice(-2)).join('');
 }
@@ -360,17 +446,31 @@ function loginUser(payload) {
   const p = String(payload.password || '').trim();
   if (!u || !p) return { success: false, message: 'Vui lòng nhập tên đăng nhập và mật khẩu.' };
 
-  const rows = getAccountRows_();
-  const found = rows.find(r => String(r[0]).trim().toLowerCase() === u);
-  if (!found) return { success: false, message: 'Tên đăng nhập không tồn tại.' };
-  if (found[5] !== 'Hoạt động') return { success: false, message: 'Tài khoản này đang bị tạm khóa. Liên hệ Giám sát Chủ đầu tư.' };
-
-  const expectedHash = hashPassword_(u, p);
-  if (String(found[1]).trim() !== expectedHash) {
-    return { success: false, message: 'Mật khẩu không chính xác.' };
+  // Chống dò mật khẩu (Brute-force lockout theo tài khoản)
+  const cache = CacheService.getScriptCache();
+  const failKey = 'LOGIN_FAIL_' + u.replace(/[^a-z0-9._-]/g, '').substring(0, 40);
+  const fails = Number(cache.get(failKey)) || 0;
+  if (fails >= CONFIG.LOGIN_MAX_ATTEMPTS) {
+    return { success: false, message: 'Đăng nhập bị tạm khóa 10 phút do nhập sai quá nhiều lần. Vui lòng thử lại sau.' };
   }
 
-  const token = Utilities.getUuid().replace(/-/g, '') + Date.now().toString(36);
+  const rows = getAccountRows_();
+  const found = rows.find(r => String(r[0]).trim().toLowerCase() === u);
+  const expectedHash = hashPassword_(u, p);
+
+  // Kiểm tra đồng nhất tài khoản & mật khẩu để tránh lộ tên đăng nhập tồn tại (User Enumeration)
+  if (!found || String(found[1]).trim() !== expectedHash) {
+    cache.put(failKey, String(fails + 1), CONFIG.LOGIN_LOCKOUT_SECONDS);
+    return { success: false, message: 'Tên đăng nhập hoặc mật khẩu không chính xác.' };
+  }
+  if (found[5] !== 'Hoạt động') {
+    return { success: false, message: 'Tài khoản này đang bị tạm khóa. Liên hệ Giám sát Chủ đầu tư.' };
+  }
+
+  cache.remove(failKey);
+  cleanupExpiredSessions_();
+
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   const userObj = {
     username: u,
     fullName: found[2].trim(),
@@ -408,23 +508,31 @@ function changeMyPassword(payload) {
 
   const oldPw = String(payload.oldPassword || '').trim();
   const newPw = String(payload.newPassword || '').trim();
-  if (newPw.length < 4 || newPw.length > 32) {
-    return { success: false, message: 'Mật khẩu mới cần dài từ 4 đến 32 ký tự.' };
+  if (newPw.length < CONFIG.MIN_PASSWORD_LENGTH || newPw.length > 64) {
+    return { success: false, message: 'Mật khẩu mới cần dài từ ' + CONFIG.MIN_PASSWORD_LENGTH + ' đến 64 ký tự.' };
   }
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ACCOUNT_HEADERS.length).getDisplayValues();
-  for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][0]).trim().toLowerCase() === user.username) {
-      if (String(rows[i][1]).trim() !== hashPassword_(user.username, oldPw)) {
-        return { success: false, message: 'Mật khẩu hiện tại không đúng.' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ACCOUNT_HEADERS.length).getDisplayValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0]).trim().toLowerCase() === user.username) {
+        if (String(rows[i][1]).trim() !== hashPassword_(user.username, oldPw)) {
+          return { success: false, message: 'Mật khẩu hiện tại không đúng.' };
+        }
+        sh.getRange(i + 2, 2).setValue(hashPassword_(user.username, newPw));
+        // Thu hồi mọi phiên đăng nhập trên các thiết bị khác
+        revokeUserSessions_(user.username, payload.token);
+        return { success: true };
       }
-      sh.getRange(i + 2, 2).setValue(hashPassword_(user.username, newPw));
-      return { success: true };
     }
+    return { success: false, message: 'Không tìm thấy tài khoản.' };
+  } finally {
+    lock.releaseLock();
   }
-  return { success: false, message: 'Không tìm thấy tài khoản.' };
 }
 
 /* ==================== QUẢN TRỊ TÀI KHOẢN (CHỈ CHỦ ĐẦU TƯ) ==================== */
@@ -439,12 +547,12 @@ function saveAccount(payload) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
     const uname = String(payload.username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
-    const fullName = String(payload.fullName || '').trim();
+    const fullName = sanitizeSheetCell_(payload.fullName || '', 120);
     const role = String(payload.role || ROLES.CREW).trim();
-    const phone = String(payload.phone || '').trim();
+    const phone = sanitizeSheetCell_(payload.phone || '', 30);
     const password = String(payload.password || '').trim();
 
-    if (!uname || uname.length < 3) return { success: false, message: 'Tên đăng nhập tối thiểu 3 ký tự (chữ/số, không dấu).' };
+    if (!uname || uname.length < 3 || uname.length > 40) return { success: false, message: 'Tên đăng nhập từ 3–40 ký tự (chữ/số, không dấu).' };
     if (!fullName) return { success: false, message: 'Vui lòng nhập Họ tên / Tên tổ.' };
     if (!ROLE_LABELS[role]) return { success: false, message: 'Vai trò không hợp lệ.' };
 
@@ -464,13 +572,17 @@ function saveAccount(payload) {
         return { success: false, message: 'Không thể tự hạ quyền tài khoản Chủ đầu tư đang đăng nhập.' };
       }
       sh.getRange(targetRow, 3, 1, 3).setValues([[fullName, role, phone]]);
-      if (password && password.length >= 4) {
+      if (password) {
+        if (password.length < CONFIG.MIN_PASSWORD_LENGTH || password.length > 64) {
+          return { success: false, message: 'Mật khẩu cần dài từ ' + CONFIG.MIN_PASSWORD_LENGTH + ' đến 64 ký tự.' };
+        }
         sh.getRange(targetRow, 2).setValue(hashPassword_(uname, password));
+        revokeUserSessions_(uname, uname === user.username ? payload.token : '');
       }
       return { success: true, message: 'Đã cập nhật tài khoản ' + uname };
     } else {
-      if (!password || password.length < 4) {
-        return { success: false, message: 'Mật khẩu khởi tạo tối thiểu 4 ký tự.' };
+      if (!password || password.length < CONFIG.MIN_PASSWORD_LENGTH || password.length > 64) {
+        return { success: false, message: 'Mật khẩu khởi tạo tối thiểu ' + CONFIG.MIN_PASSWORD_LENGTH + ' ký tự.' };
       }
       const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
       const today = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy');
@@ -489,18 +601,29 @@ function resetAccountPassword(payload) {
   }
   const uname = String(payload.username || '').trim().toLowerCase();
   const newPw = String(payload.newPassword || '').trim();
-  if (newPw.length < 4) return { success: false, message: 'Mật khẩu mới tối thiểu 4 ký tự.' };
-
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues();
-  for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][0]).trim().toLowerCase() === uname) {
-      sh.getRange(i + 2, 2).setValue(hashPassword_(uname, newPw));
-      return { success: true };
-    }
+  if (newPw.length < CONFIG.MIN_PASSWORD_LENGTH || newPw.length > 64) {
+    return { success: false, message: 'Mật khẩu mới cần dài từ ' + CONFIG.MIN_PASSWORD_LENGTH + ' đến 64 ký tự.' };
   }
-  return { success: false, message: 'Không tìm thấy tài khoản.' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0]).trim().toLowerCase() === uname) {
+        sh.getRange(i + 2, 2).setValue(hashPassword_(uname, newPw));
+        // Thu hồi toàn bộ phiên cũ của tài khoản vừa đặt lại mật khẩu
+        revokeUserSessions_(uname, uname === user.username ? payload.token : '');
+        CacheService.getScriptCache().remove('LOGIN_FAIL_' + uname.replace(/[^a-z0-9._-]/g, '').substring(0, 40));
+        return { success: true };
+      }
+    }
+    return { success: false, message: 'Không tìm thấy tài khoản.' };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function toggleAccountStatus(payload) {
@@ -512,17 +635,24 @@ function toggleAccountStatus(payload) {
   if (uname === user.username) {
     return { success: false, message: 'Không thể tự khóa tài khoản đang đăng nhập.' };
   }
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ACCOUNT_HEADERS.length).getDisplayValues();
-  for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i][0]).trim().toLowerCase() === uname) {
-      const next = rows[i][5] === 'Hoạt động' ? 'Tạm khóa' : 'Hoạt động';
-      sh.getRange(i + 2, 6).setValue(next);
-      return { success: true, trangThai: next };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS);
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ACCOUNT_HEADERS.length).getDisplayValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0]).trim().toLowerCase() === uname) {
+        const next = rows[i][5] === 'Hoạt động' ? 'Tạm khóa' : 'Hoạt động';
+        sh.getRange(i + 2, 6).setValue(next);
+        if (next === 'Tạm khóa') revokeUserSessions_(uname, '');
+        return { success: true, trangThai: next };
+      }
     }
+    return { success: false, message: 'Không tìm thấy tài khoản.' };
+  } finally {
+    lock.releaseLock();
   }
-  return { success: false, message: 'Không tìm thấy tài khoản.' };
 }
 
 /* ==================== GOOGLE DRIVE & PHÂN LOẠI TỔ HỢP ==================== */
@@ -534,17 +664,50 @@ function getOrCreateDriveFolder_() {
     const it = DriveApp.getFoldersByName(CONFIG.DEFAULT_FOLDER_NAME);
     folder = it.hasNext() ? it.next() : DriveApp.createFolder(CONFIG.DEFAULT_FOLDER_NAME);
   }
-  try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  // Không chia sẻ công khai toàn bộ thư mục để tránh duyệt hàng loạt ảnh hiện trường
   return folder;
 }
 
+function isValidImageMagic_(bytes, mimeType) {
+  if (!bytes || bytes.length < 12) return false;
+  const b = i => (bytes[i] < 0 ? bytes[i] + 256 : bytes[i]);
+  if (mimeType === 'image/jpeg') {
+    return b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF;
+  }
+  if (mimeType === 'image/png') {
+    return b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4E && b(3) === 0x47;
+  }
+  if (mimeType === 'image/webp') {
+    return b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 &&
+           b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50;
+  }
+  return false;
+}
+
 function saveBase64Image_(dataUrl, fileName, folder) {
-  if (!dataUrl || dataUrl.indexOf('base64,') === -1) return '';
-  const parts = dataUrl.split('base64,');
-  const mimeMatch = parts[0].match(/data:(.*?);/);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-  const bytes = Utilities.base64Decode(parts[1]);
-  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+  if (!dataUrl || typeof dataUrl !== 'string') return '';
+  const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) {
+    throw new Error('INVALID_IMAGE_FORMAT');
+  }
+  const mimeType = m[1];
+  if (!ALLOWED_IMAGE_MIMES[mimeType]) {
+    throw new Error('INVALID_IMAGE_FORMAT');
+  }
+  const b64 = m[2].replace(/\s+/g, '');
+  if (b64.length > Math.ceil(CONFIG.MAX_IMAGE_BYTES * 1.4)) {
+    throw new Error('IMAGE_TOO_LARGE');
+  }
+  const bytes = Utilities.base64Decode(b64);
+  if (!bytes || bytes.length > CONFIG.MAX_IMAGE_BYTES) {
+    throw new Error('IMAGE_TOO_LARGE');
+  }
+  if (!isValidImageMagic_(bytes, mimeType)) {
+    throw new Error('INVALID_IMAGE_FORMAT');
+  }
+  const ext = mimeType === 'image/png' ? '.png' : (mimeType === 'image/webp' ? '.webp' : '.jpg');
+  const safeFileName = String(fileName || 'photo').replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[a-zA-Z0-9]+$/, '') + ext;
+  const blob = Utilities.newBlob(bytes, mimeType, safeFileName);
   const file = folder.createFile(blob);
   try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
   return 'https://drive.google.com/file/d/' + file.getId() + '/view';
@@ -702,14 +865,18 @@ function submitTicket(payload) {
     const thoiGian = Utilities.formatDate(now, tz, 'dd/MM/yyyy HH:mm');
     const thangNam = Utilities.formatDate(now, tz, 'yyyy-MM');
     const dateCode = Utilities.formatDate(now, tz, 'yyyyMMdd');
-    const seq = String(shLog.getLastRow()).padStart(3, '0');
+    const seqNum = getNextSequence_('SEQ_TICKET_' + dateCode, shLog.getLastRow());
+    const seq = String(seqNum).padStart(3, '0');
     const maPhieu = 'SC-' + dateCode + '-' + seq;
 
-    const tenTuyen = String(payload.tenTuyen || '').trim();
-    const soCot = String(payload.soCot || '').trim();
-    const canDen = String(payload.canDen || 'Đơn').trim();
+    const tenTuyen = sanitizeSheetCell_(payload.tenTuyen || '', 200);
+    const soCot = sanitizeSheetCell_(payload.soCot || '', 60);
+    const canDen = sanitizeSheetCell_(payload.canDen || 'Đơn', 30);
+    if (!tenTuyen || !soCot) {
+      return { success: false, message: 'Vui lòng nhập đầy đủ Tên tuyến và Số cột.' };
+    }
     const cotLabel = canDen === 'Đơn' ? soCot : (soCot + canDen);
-    const maDiemDen = (tenTuyen + ' | Cột ' + cotLabel).toUpperCase();
+    const maDiemDen = sanitizeSheetCell_((tenTuyen + ' | Cột ' + cotLabel).toUpperCase(), 260);
 
     const lastRow = shLog.getLastRow();
     let repeatCount = 0;
@@ -725,13 +892,25 @@ function submitTicket(payload) {
     }
     const canhBaoLapLoi = repeatCount > 0 ? ('Lặp lần ' + (repeatCount + 1) + ' trong 90 ngày') : '';
 
-    const safeName = tenTuyen.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 20) + '_Cot_' + cotLabel;
-    const urlTruoc = payload.anhTruocBase64 ? saveBase64Image_(payload.anhTruocBase64, maPhieu + '_' + safeName + '_TRUOC.jpg', folder) : '';
-    const urlSau = payload.anhSauBase64 ? saveBase64Image_(payload.anhSauBase64, maPhieu + '_' + safeName + '_SAU.jpg', folder) : '';
+    const safeName = tenTuyen.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 20) + '_Cot_' + cotLabel.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 20);
+    let urlTruoc = '', urlSau = '';
+    try {
+      urlTruoc = payload.anhTruocBase64 ? saveBase64Image_(payload.anhTruocBase64, maPhieu + '_' + safeName + '_TRUOC.jpg', folder) : '';
+      urlSau = payload.anhSauBase64 ? saveBase64Image_(payload.anhSauBase64, maPhieu + '_' + safeName + '_SAU.jpg', folder) : '';
+    } catch (imgErr) {
+      const msg = String(imgErr && imgErr.message) === 'IMAGE_TOO_LARGE'
+        ? 'Ảnh vượt quá dung lượng cho phép (tối đa 3MB).'
+        : 'Định dạng ảnh không hợp lệ (chỉ chấp nhận JPG, PNG, WebP).';
+      return { success: false, message: msg };
+    }
 
+    const phanHe = sanitizeSheetCell_(payload.phanHe || 'Chiếu sáng cao áp', 80);
+    const congSuat = sanitizeSheetCell_(payload.congSuat || '', 40);
     const toHop = classifyToHop_(payload);
-    const isCaoAp = payload.phanHe === 'Chiếu sáng cao áp';
+    const isCaoAp = phanHe === 'Chiếu sáng cao áp';
     const isTanDung = !!payload.suDungTanDung;
+    const maTanDungSafe = sanitizeSheetCell_(payload.maTanDung || 'TB tận dụng', 100);
+    const thietBiLedSafe = sanitizeSheetCell_(payload.thietBiLedKhac || 'Thiết bị khác', 160);
 
     let lkList = [];
     if (isCaoAp) {
@@ -740,9 +919,9 @@ function submitTicket(payload) {
       if (payload.kichMoi) lkList.push('Kích mồi');
       if (payload.duiDen) lkList.push('Đui đèn');
       if (payload.boChao) lkList.push('Bộ chao');
-      if (isTanDung) lkList.push('[Tận dụng: ' + (payload.maTanDung || 'TB tận dụng') + ']');
+      if (isTanDung) lkList.push('[Tận dụng: ' + maTanDungSafe + ']');
     } else {
-      lkList.push((payload.thietBiLedKhac || 'Thiết bị khác') + ' (x' + (Number(payload.slLedKhac) || 1) + ')');
+      lkList.push(thietBiLedSafe + ' (x' + Math.max(1, Number(payload.slLedKhac) || 1) + ')');
     }
 
     const qBong = (isCaoAp && !isTanDung && payload.bong) ? 1 : 0;
@@ -753,24 +932,28 @@ function submitTicket(payload) {
 
     // Nếu GS Nhà thầu tự nhập thì nhảy thẳng sang 'Chờ CĐT duyệt'; nếu Đội nhập -> 'Chờ nhà thầu duyệt'
     const initialStatus = user.role === ROLES.CONTRACTOR ? 'Chờ CĐT duyệt' : 'Chờ nhà thầu duyệt';
-    const crewDisplay = String(payload.doiSuaChua || '').trim() || (user.fullName + ' (@' + user.username + ')');
+    // Gắn cứng danh tính tài khoản lập phiếu cho Đội sửa chữa (chống giả mạo tên đội khác)
+    const crewDisplay = user.role === ROLES.CREW
+      ? sanitizeSheetCell_(user.fullName + ' (@' + user.username + ')', 140)
+      : (sanitizeSheetCell_(payload.doiSuaChua || '', 140) || sanitizeSheetCell_(user.fullName + ' (@' + user.username + ')', 140));
+    const linkedTaskSafe = sanitizeSheetCell_(payload.linkedTaskId || '', 60);
 
     const row = [
-      maPhieu, thoiGian, thangNam, crewDisplay, payload.phanHe,
-      tenTuyen, payload.congSuat || '', soCot, canDen, maDiemDen,
-      isTanDung ? 'Có' : 'Không', isTanDung ? (payload.maTanDung || 'Tận dụng thiết bị 150W') : '',
-      lkList.join(', '), toHop,
+      maPhieu, thoiGian, thangNam, crewDisplay, phanHe,
+      tenTuyen, congSuat, soCot, canDen, maDiemDen,
+      isTanDung ? 'Có' : 'Không', isTanDung ? sanitizeSheetCell_(payload.maTanDung || 'Tận dụng thiết bị 150W', 100) : '',
+      sanitizeSheetCell_(lkList.join(', '), 300), toHop,
       qBong, qChanLuu, qKichMoi, qDui, qChao,
-      Number(payload.aptomat16) || 0, Number(payload.aptomat63) || 0, Number(payload.ghip) || 0, Number(payload.dayDien) || 0,
-      isCaoAp ? '' : (payload.thietBiLedKhac || ''), isCaoAp ? 0 : (Number(payload.slLedKhac) || 0),
-      isCaoAp ? 'Trong dự toán' : (payload.nguonDuToan || 'Trong dự toán'),
+      Math.max(0, Number(payload.aptomat16) || 0), Math.max(0, Number(payload.aptomat63) || 0), Math.max(0, Number(payload.ghip) || 0), Math.max(0, Number(payload.dayDien) || 0),
+      isCaoAp ? '' : sanitizeSheetCell_(payload.thietBiLedKhac || '', 160), isCaoAp ? 0 : Math.max(0, Number(payload.slLedKhac) || 0),
+      isCaoAp ? 'Trong dự toán' : sanitizeSheetCell_(payload.nguonDuToan || 'Trong dự toán', 80),
       payload.coPhatSinh ? 'Có' : 'Không',
-      payload.coPhatSinh ? String(payload.noiDungPhatSinh || '').trim() : '',
-      payload.coPhatSinh ? String(payload.slPhatSinh || '').trim() : '',
-      payload.coPhatSinh ? String(payload.ghiChuPhatSinh || '').trim() : '',
-      String(payload.gps || ''), urlTruoc, urlSau, canhBaoLapLoi,
+      payload.coPhatSinh ? sanitizeSheetCell_(payload.noiDungPhatSinh || '', 300) : '',
+      payload.coPhatSinh ? sanitizeSheetCell_(payload.slPhatSinh || '', 60) : '',
+      payload.coPhatSinh ? sanitizeSheetCell_(payload.ghiChuPhatSinh || '', 300) : '',
+      sanitizeGps_(payload.gps), urlTruoc, urlSau, canhBaoLapLoi,
       initialStatus,
-      payload.linkedTaskId ? ('[Xử lý giao việc: ' + payload.linkedTaskId + ']') : ''
+      linkedTaskSafe ? sanitizeSheetCell_('[Xử lý giao việc: ' + linkedTaskSafe + ']', 120) : ''
     ];
 
     shLog.appendRow(row);
@@ -821,22 +1004,39 @@ function resubmitCrewTicket(payload) {
       return { success: false, message: 'Phiếu đang ở trạng thái "' + curStatus + '" — không thể sửa đổi.' };
     }
 
+    // Kiểm tra quyền sở hữu phiếu đối với vai trò Đội sửa chữa
+    if (user.role === ROLES.CREW) {
+      const rowCrew = String(shLog.getRange(targetRow, 4).getDisplayValue() || '').trim().toLowerCase();
+      const myTag = '(@' + user.username.toLowerCase() + ')';
+      const myName = user.fullName.trim().toLowerCase();
+      if (rowCrew.indexOf(myTag) === -1 && rowCrew !== myName) {
+        return { success: false, message: 'Bạn chỉ có thể bổ sung cho phiếu do chính tài khoản của mình lập.' };
+      }
+    }
+
     const folder = getOrCreateDriveFolder_();
     const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
     const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
 
-    if (payload.anhTruocBase64) {
-      const u1 = saveBase64Image_(payload.anhTruocBase64, payload.maPhieu + '_BOSUNG_TRUOC.jpg', folder);
-      shLog.getRange(targetRow, 32).setValue(u1);
-    }
-    if (payload.anhSauBase64) {
-      const u2 = saveBase64Image_(payload.anhSauBase64, payload.maPhieu + '_BOSUNG_SAU.jpg', folder);
-      shLog.getRange(targetRow, 33).setValue(u2);
+    try {
+      if (payload.anhTruocBase64) {
+        const u1 = saveBase64Image_(payload.anhTruocBase64, payload.maPhieu + '_BOSUNG_TRUOC.jpg', folder);
+        shLog.getRange(targetRow, 32).setValue(u1);
+      }
+      if (payload.anhSauBase64) {
+        const u2 = saveBase64Image_(payload.anhSauBase64, payload.maPhieu + '_BOSUNG_SAU.jpg', folder);
+        shLog.getRange(targetRow, 33).setValue(u2);
+      }
+    } catch (imgErr) {
+      const msg = String(imgErr && imgErr.message) === 'IMAGE_TOO_LARGE'
+        ? 'Ảnh vượt quá dung lượng cho phép (tối đa 3MB).'
+        : 'Định dạng ảnh không hợp lệ (chỉ chấp nhận JPG, PNG, WebP).';
+      return { success: false, message: msg };
     }
 
     const oldNote = String(shLog.getRange(targetRow, 36).getDisplayValue() || '').trim();
-    const reply = String(payload.ghiChuBoSung || 'Đã bổ sung theo yêu cầu').trim();
-    const newNote = (oldNote ? (oldNote + ' | ') : '') + '[Đội bổ sung ' + nowStr + ' - ' + user.fullName + ': ' + reply + ']';
+    const reply = sanitizeSheetCell_(payload.ghiChuBoSung || 'Đã bổ sung theo yêu cầu', 500);
+    const newNote = sanitizeSheetCell_((oldNote ? (oldNote + ' | ') : '') + '[Đội bổ sung ' + nowStr + ' - ' + user.fullName + ': ' + reply + ']', 2000);
 
     shLog.getRange(targetRow, 35).setValue('Chờ nhà thầu duyệt');
     shLog.getRange(targetRow, 36).setValue(newNote);
@@ -861,9 +1061,12 @@ function updateTicketStatus(payload) {
   }
 
   const requestedStatus = String(payload.trangThai || '').trim();
-  // Chặn nghiêm ngặt Giám sát Nhà thầu tự ý duyệt nghiệm thu cuối cùng ('Đã duyệt')
-  if (user.role === ROLES.CONTRACTOR && requestedStatus === 'Đã duyệt') {
-    return { success: false, message: 'Chỉ Giám sát Chủ đầu tư mới có quyền Nghiệm thu chính thức (Đã duyệt).' };
+  const allowedList = ALLOWED_STATUSES_BY_ROLE[user.role] || [];
+  if (allowedList.indexOf(requestedStatus) === -1) {
+    if (user.role === ROLES.CONTRACTOR && requestedStatus === 'Đã duyệt') {
+      return { success: false, message: 'Chỉ Giám sát Chủ đầu tư mới có quyền Nghiệm thu chính thức (Đã duyệt).' };
+    }
+    return { success: false, message: 'Trạng thái phê duyệt không hợp lệ đối với vai trò của bạn.' };
   }
 
   const lock = LockService.getScriptLock();
@@ -889,7 +1092,7 @@ function updateTicketStatus(payload) {
     const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
     const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM HH:mm');
     const roleTag = user.role === ROLES.OWNER ? 'CĐT' : 'GS Nhà thầu';
-    const rawNote = String(payload.ghiChuGiamSat || '').trim();
+    const rawNote = sanitizeSheetCell_(payload.ghiChuGiamSat || '', 1000);
     const oldNote = String(shLog.getRange(targetRow, 36).getDisplayValue() || '').trim();
 
     let stamp = '[' + roleTag + ' (' + user.fullName + ') → ' + requestedStatus + ' lúc ' + nowStr + ']';
@@ -900,7 +1103,7 @@ function updateTicketStatus(payload) {
     }
 
     shLog.getRange(targetRow, 35).setValue(requestedStatus);
-    shLog.getRange(targetRow, 36).setValue(finalNote);
+    shLog.getRange(targetRow, 36).setValue(sanitizeSheetCell_(finalNote, 2000));
 
     if (requestedStatus === 'Đã duyệt' || curStatus === 'Đã duyệt') {
       rebuildSummarySheets();
@@ -989,13 +1192,13 @@ function editTicketBySupervisor(payload) {
       return { success: false, message: 'Phiếu đã được Chủ đầu tư nghiệm thu — Nhà thầu không được chỉnh sửa.' };
     }
 
-    const tenTuyen = String(payload.tenTuyen || oldRec.tenTuyen).trim();
-    const congSuat = String(payload.congSuat || oldRec.congSuat).trim();
-    const soCot = String(payload.soCot || oldRec.soCot).trim();
-    const canDen = String(payload.canDen || oldRec.canDen || 'Đơn').trim();
-    const phanHe = String(payload.phanHe || oldRec.phanHe).trim();
+    const tenTuyen = sanitizeSheetCell_(payload.tenTuyen || oldRec.tenTuyen, 200);
+    const congSuat = sanitizeSheetCell_(payload.congSuat || oldRec.congSuat, 40);
+    const soCot = sanitizeSheetCell_(payload.soCot || oldRec.soCot, 60);
+    const canDen = sanitizeSheetCell_(payload.canDen || oldRec.canDen || 'Đơn', 30);
+    const phanHe = sanitizeSheetCell_(payload.phanHe || oldRec.phanHe, 80);
     const cotLabel = canDen === 'Đơn' ? soCot : (soCot + canDen);
-    const maDiemDen = (tenTuyen + ' | Cột ' + cotLabel).toUpperCase();
+    const maDiemDen = sanitizeSheetCell_((tenTuyen + ' | Cột ' + cotLabel).toUpperCase(), 260);
 
     const isCaoAp = phanHe === 'Chiếu sáng cao áp';
     const isTanDung = !!payload.suDungTanDung;
@@ -1004,6 +1207,9 @@ function editTicketBySupervisor(payload) {
       bong: payload.bong, chanLuu: payload.chanLuu, kichMoi: payload.kichMoi, duiDen: payload.duiDen, boChao: payload.boChao
     });
 
+    const maTanDungSafe = sanitizeSheetCell_(payload.maTanDung || oldRec.maTanDung || 'TB tận dụng', 100);
+    const thietBiLedSafe = sanitizeSheetCell_(payload.thietBiLedKhac || oldRec.thietBiLedKhac || 'Thiết bị khác', 160);
+
     let lkList = [];
     if (isCaoAp) {
       if (payload.bong) lkList.push('Bóng');
@@ -1011,9 +1217,9 @@ function editTicketBySupervisor(payload) {
       if (payload.kichMoi) lkList.push('Kích mồi');
       if (payload.duiDen) lkList.push('Đui đèn');
       if (payload.boChao) lkList.push('Bộ chao');
-      if (isTanDung) lkList.push('[Tận dụng: ' + (payload.maTanDung || 'TB tận dụng') + ']');
+      if (isTanDung) lkList.push('[Tận dụng: ' + maTanDungSafe + ']');
     } else {
-      lkList.push((payload.thietBiLedKhac || oldRec.thietBiLedKhac || 'Thiết bị khác') + ' (x' + (Number(payload.slLedKhac) || 1) + ')');
+      lkList.push(thietBiLedSafe + ' (x' + Math.max(1, Number(payload.slLedKhac) || 1) + ')');
     }
 
     const qBong = (isCaoAp && !isTanDung && payload.bong) ? 1 : 0;
@@ -1026,20 +1232,20 @@ function editTicketBySupervisor(payload) {
     if (payload.approveAfterEdit) {
       newStatus = user.role === ROLES.OWNER ? 'Đã duyệt' : 'Chờ CĐT duyệt';
     }
-    const lyDo = String(payload.lyDoChinhSua || '').trim();
-    const noteText = String(payload.ghiChuGiamSat || '').trim();
+    const lyDo = sanitizeSheetCell_(payload.lyDoChinhSua || '', 500);
+    const noteText = sanitizeSheetCell_(payload.ghiChuGiamSat || '', 1000);
     const actorTag = user.fullName + ' (' + user.roleLabel + ')';
-    const finalNote = lyDo ? ((noteText ? noteText + ' | ' : '') + '[Hiệu chỉnh bởi ' + actorTag + ': ' + lyDo + ']') : noteText;
+    const finalNote = sanitizeSheetCell_(lyDo ? ((noteText ? noteText + ' | ' : '') + '[Hiệu chỉnh bởi ' + actorTag + ': ' + lyDo + ']') : noteText, 2000);
 
     const updatedRow = [
       oldVals[0], oldVals[1], oldVals[2], oldVals[3],
       phanHe, tenTuyen, congSuat, soCot, canDen, maDiemDen,
-      isTanDung ? 'Có' : 'Không', isTanDung ? (payload.maTanDung || oldRec.maTanDung || 'TB tận dụng') : '',
-      lkList.join(', '), toHop,
+      isTanDung ? 'Có' : 'Không', isTanDung ? maTanDungSafe : '',
+      sanitizeSheetCell_(lkList.join(', '), 300), toHop,
       qBong, qChanLuu, qKichMoi, qDui, qChao,
-      Number(payload.aptomat16) || 0, Number(payload.aptomat63) || 0, Number(payload.ghip) || 0, Number(payload.dayDien) || 0,
-      isCaoAp ? '' : (payload.thietBiLedKhac || ''), isCaoAp ? 0 : (Number(payload.slLedKhac) || 0),
-      isCaoAp ? 'Trong dự toán' : (payload.nguonDuToan || 'Trong dự toán'),
+      Math.max(0, Number(payload.aptomat16) || 0), Math.max(0, Number(payload.aptomat63) || 0), Math.max(0, Number(payload.ghip) || 0), Math.max(0, Number(payload.dayDien) || 0),
+      isCaoAp ? '' : sanitizeSheetCell_(payload.thietBiLedKhac || '', 160), isCaoAp ? 0 : Math.max(0, Number(payload.slLedKhac) || 0),
+      isCaoAp ? 'Trong dự toán' : sanitizeSheetCell_(payload.nguonDuToan || 'Trong dự toán', 80),
       oldVals[26], oldVals[27], oldVals[28], oldVals[29],
       oldVals[30], oldVals[31], oldVals[32], oldVals[33],
       newStatus, finalNote
@@ -1050,9 +1256,9 @@ function editTicketBySupervisor(payload) {
     const shAudit = ss.getSheetByName(CONFIG.SHEETS.AUDIT);
     const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
     const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
-    const oldSummary = oldRec.tenTuyen + ' | Cột ' + oldRec.soCot + ' (' + oldRec.congSuat + ') | ' + oldRec.linhKienChinh;
-    const newSummary = tenTuyen + ' | Cột ' + soCot + ' (' + congSuat + ') | ' + lkList.join(', ');
-    shAudit.appendRow([nowStr, payload.maPhieu, actorTag, oldSummary, newSummary, lyDo || 'Hiệu chỉnh thông số']);
+    const oldSummary = sanitizeSheetCell_(oldRec.tenTuyen + ' | Cột ' + oldRec.soCot + ' (' + oldRec.congSuat + ') | ' + oldRec.linhKienChinh, 500);
+    const newSummary = sanitizeSheetCell_(tenTuyen + ' | Cột ' + soCot + ' (' + congSuat + ') | ' + lkList.join(', '), 500);
+    shAudit.appendRow([nowStr, payload.maPhieu, sanitizeSheetCell_(actorTag, 150), oldSummary, newSummary, lyDo || 'Hiệu chỉnh thông số']);
 
     rebuildSummarySheets();
     return { success: true };
@@ -1092,10 +1298,10 @@ function deleteTicketByOwner(payload) {
     const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
     const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
     shAudit.appendRow([
-      nowStr, payload.maPhieu, user.fullName + ' (Chủ đầu tư)',
-      oldRec.tenTuyen + ' | Cột ' + oldRec.soCot + ' | ' + oldRec.linhKienChinh,
+      nowStr, payload.maPhieu, sanitizeSheetCell_(user.fullName + ' (Chủ đầu tư)', 150),
+      sanitizeSheetCell_(oldRec.tenTuyen + ' | Cột ' + oldRec.soCot + ' | ' + oldRec.linhKienChinh, 500),
       '[ĐÃ XÓA PHIẾU]',
-      String(payload.lyDo || 'Xóa phiếu trùng/sai').trim()
+      sanitizeSheetCell_(payload.lyDo || 'Xóa phiếu trùng/sai', 500)
     ]);
 
     rebuildSummarySheets();
@@ -1118,15 +1324,15 @@ function saveRouteItem(payload) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sh = ss.getSheetByName(CONFIG.SHEETS.ROUTES);
     const lastRow = sh.getLastRow();
-    const tenTuyen = String(payload.tenTuyen || '').trim();
+    const tenTuyen = sanitizeSheetCell_(payload.tenTuyen || '', 200);
     if (!tenTuyen) return { success: false, message: 'Vui lòng nhập tên tuyến / TBA.' };
 
-    const phanHe = String(payload.phanHe || 'Chiếu sáng cao áp').trim();
-    const congSuat = String(payload.congSuat || '250W').trim();
-    const ghiChu = String(payload.ghiChu || '').trim();
-    const trangThai = String(payload.trangThai || 'Đang quản lý').trim();
+    const phanHe = sanitizeSheetCell_(payload.phanHe || 'Chiếu sáng cao áp', 80);
+    const congSuat = sanitizeSheetCell_(payload.congSuat || '250W', 40);
+    const ghiChu = sanitizeSheetCell_(payload.ghiChu || '', 300);
+    const trangThai = sanitizeSheetCell_(payload.trangThai || 'Đang quản lý', 50);
 
-    let maTuyen = String(payload.maTuyen || '').trim();
+    let maTuyen = String(payload.maTuyen || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     let targetRow = -1;
     if (maTuyen && lastRow > 1) {
       const ids = sh.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
@@ -1161,15 +1367,15 @@ function saveBudgetItem(payload) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sh = ss.getSheetByName(CONFIG.SHEETS.BUDGET);
     const lastRow = sh.getLastRow();
-    const maDot = String(payload.maDot || 'DT2026').trim();
-    const maCV = String(payload.maCV || '').trim();
-    const phanHe = String(payload.phanHe || 'Chiếu sáng cao áp').trim();
-    const congSuat = String(payload.congSuat || '250W').trim();
-    const tenHangMuc = String(payload.tenHangMuc || '').trim();
-    const dvt = String(payload.dvt || 'Bộ').trim();
-    const tranKL = Number(payload.tranKL) || 0;
-    const donGia = Number(payload.donGia) || 0;
-    const trangThai = String(payload.trangThai || 'Đang áp dụng').trim();
+    const maDot = sanitizeSheetCell_(payload.maDot || 'DT2026', 40);
+    const maCV = sanitizeSheetCell_(payload.maCV || '', 40);
+    const phanHe = sanitizeSheetCell_(payload.phanHe || 'Chiếu sáng cao áp', 80);
+    const congSuat = sanitizeSheetCell_(payload.congSuat || '250W', 40);
+    const tenHangMuc = sanitizeSheetCell_(payload.tenHangMuc || '', 200);
+    const dvt = sanitizeSheetCell_(payload.dvt || 'Bộ', 30);
+    const tranKL = Math.max(0, Number(payload.tranKL) || 0);
+    const donGia = Math.max(0, Number(payload.donGia) || 0);
+    const trangThai = sanitizeSheetCell_(payload.trangThai || 'Đang áp dụng', 50);
     if (!maCV || !tenHangMuc) return { success: false, message: 'Cần nhập Mã CV và Tên hạng mục.' };
 
     let targetRow = -1;
@@ -1203,16 +1409,17 @@ function createDispatchTask(payload) {
     const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
     const thoiGian = Utilities.formatDate(now, tz, 'dd/MM/yyyy HH:mm');
     const dateCode = Utilities.formatDate(now, tz, 'yyyyMMdd');
-    const maViec = 'GV-' + dateCode + '-' + String(sh.getLastRow()).padStart(3, '0');
-    const mucDo = String(payload.mucDo || 'Bình thường').trim();
+    const taskSeq = getNextSequence_('SEQ_TASK_' + dateCode, sh.getLastRow());
+    const maViec = 'GV-' + dateCode + '-' + String(taskSeq).padStart(3, '0');
+    const mucDo = String(payload.mucDo || 'Bình thường').trim() === 'Khẩn cấp' ? 'Khẩn cấp' : 'Bình thường';
     const hoursAdd = mucDo === 'Khẩn cấp' ? 4 : 24;
     const hanXuLy = Utilities.formatDate(new Date(now.getTime() + hoursAdd * 3600 * 1000), tz, 'dd/MM/yyyy HH:mm');
 
-    const desc = '[' + user.roleLabel + ' - ' + user.fullName + '] ' + String(payload.noiDung || '').trim();
+    const desc = sanitizeSheetCell_('[' + user.roleLabel + ' - ' + user.fullName + '] ' + String(payload.noiDung || '').trim(), 600);
     sh.appendRow([
-      maViec, thoiGian, String(payload.phanHe || 'Chiếu sáng cao áp'),
-      String(payload.tenTuyen || '').trim(), String(payload.congSuat || '').trim(),
-      String(payload.soCot || '').trim(), String(payload.canDen || 'Đơn'),
+      maViec, thoiGian, sanitizeSheetCell_(payload.phanHe || 'Chiếu sáng cao áp', 80),
+      sanitizeSheetCell_(payload.tenTuyen || '', 200), sanitizeSheetCell_(payload.congSuat || '', 40),
+      sanitizeSheetCell_(payload.soCot || '', 60), sanitizeSheetCell_(payload.canDen || 'Đơn', 30),
       mucDo, desc, hanXuLy, 'Chờ xử lý', '', ''
     ]);
     return { success: true, maViec: maViec };
@@ -1226,20 +1433,31 @@ function closeDispatchTask(payload) {
   if (!user || (user.role !== ROLES.OWNER && user.role !== ROLES.CONTRACTOR)) {
     return { success: false, message: 'Bạn không có quyền đóng lệnh giao việc.' };
   }
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(CONFIG.SHEETS.TASKS);
-  if (!sh || sh.getLastRow() < 2) return { success: false };
-  const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues();
-  const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
-  const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
-  for (let i = 0; i < ids.length; i++) {
-    if (ids[i][0] === payload.maViec) {
-      sh.getRange(i + 2, 11).setValue(payload.trangThai || 'Đã hủy');
-      sh.getRange(i + 2, 13).setValue(nowStr);
-      return { success: true };
-    }
+  const allowedTaskStatus = ['Đã hủy', 'Đã xử lý', 'Chờ xử lý'];
+  const nextStatus = String(payload.trangThai || 'Đã hủy').trim();
+  if (allowedTaskStatus.indexOf(nextStatus) === -1) {
+    return { success: false, message: 'Trạng thái lệnh giao việc không hợp lệ.' };
   }
-  return { success: false, message: 'Không tìm thấy mã giao việc.' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEETS.TASKS);
+    if (!sh || sh.getLastRow() < 2) return { success: false };
+    const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues();
+    const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
+    const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i][0] === payload.maViec) {
+        sh.getRange(i + 2, 11).setValue(nextStatus);
+        sh.getRange(i + 2, 13).setValue(nowStr);
+        return { success: true };
+      }
+    }
+    return { success: false, message: 'Không tìm thấy mã giao việc.' };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ==================== TỔNG HỢP 4 SHEET BÁO CÁO (CHỈ PHIẾU CĐT ĐÃ DUYỆT) ==================== */

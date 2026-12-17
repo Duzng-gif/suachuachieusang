@@ -35,10 +35,6 @@
 
 ---
 
-## Tài khoản khởi tạo mặc định (nhớ đổi mật khẩu ngay sau khi đăng nhập)
-- Chủ đầu tư: `chudautu` / `123456`
-- Giám sát Nhà thầu: `nhathau` / `123456`
-- Đội sửa chữa:
-  - Đinh Ngọc Tuyền: `dinhngoctuyen` / `123456`
-  - Lý Kiên: `lykien` / `123456`
-  - Nông Minh Thành: `minhthanh` / `123456`
+## Quản lý tài khoản đăng nhập
+- Hệ thống tài khoản 3 cấp (`OWNER_ADMIN`, `CONTRACTOR_SUP`, `CREW`) được khởi tạo trong sheet `DM_TaiKhoan` và quản trị trực tiếp tại tab **Quản trị CĐT** trên ứng dụng.
+- Vì lý do bảo mật, mật khẩu đăng nhập không được công khai trong tài liệu này. Liên hệ **Giám sát Chủ đầu tư** để được cấp/đặt lại mật khẩu và đổi mật khẩu mạnh ngay sau khi đăng nhập.
