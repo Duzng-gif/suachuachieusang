@@ -287,7 +287,9 @@ function setupDatabase(silent) {
     const defaultAccounts = [
       ['chudautu', hashPassword_('chudautu', initPin), 'Cán bộ Giám sát Chủ đầu tư', ROLES.OWNER, '', 'Hoạt động', today],
       ['nhathau', hashPassword_('nhathau', '123456'), 'Giám sát Nhà thầu thi công', ROLES.CONTRACTOR, '', 'Hoạt động', today],
-      ['to1', hashPassword_('to1', '123456'), 'Tổ sửa chữa 1', ROLES.CREW, '', 'Hoạt động', today]
+      ['dinhngoctuyen', hashPassword_('dinhngoctuyen', '123456'), 'Đinh Ngọc Tuyền', ROLES.CREW, '', 'Hoạt động', today],
+      ['lykien', hashPassword_('lykien', '123456'), 'Lý Kiên', ROLES.CREW, '', 'Hoạt động', today],
+      ['minhthanh', hashPassword_('minhthanh', '123456'), 'Nông Minh Thành', ROLES.CREW, '', 'Hoạt động', today]
     ];
     shAcc.getRange(2, 1, defaultAccounts.length, ACCOUNT_HEADERS.length).setValues(defaultAccounts);
     styleHeader_(shAcc, ACCOUNT_HEADERS.length, '#0f172a');

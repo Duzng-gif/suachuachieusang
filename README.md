@@ -38,4 +38,7 @@
 ## Tài khoản khởi tạo mặc định (nhớ đổi mật khẩu ngay sau khi đăng nhập)
 - Chủ đầu tư: `chudautu` / `123456`
 - Giám sát Nhà thầu: `nhathau` / `123456`
-- Đội sửa chữa 1: `to1` / `123456`
+- Đội sửa chữa:
+  - Đinh Ngọc Tuyền: `dinhngoctuyen` / `123456`
+  - Lý Kiên: `lykien` / `123456`
+  - Nông Minh Thành: `minhthanh` / `123456`
