@@ -13,6 +13,7 @@ const CONFIG = {
   LOGIN_MAX_ATTEMPTS: 5,
   LOGIN_LOCKOUT_SECONDS: 600, // 10 phút
   MAX_IMAGE_BYTES: 3 * 1024 * 1024, // 3 MB
+  DEFAULT_PUSH_API_URL: 'https://suachuachieusang.vercel.app/api/push',
 
   SHEETS: {
     ROUTES: 'DM_Tuyen',
@@ -21,6 +22,7 @@ const CONFIG = {
     TASKS: 'Phieu_GiaoViec',
     AUDIT: 'NhatKy_ChinhSua',
     ACCOUNTS: 'DM_TaiKhoan',
+    PUSH_SUBS: 'DM_PushSub',
     SUM_VT: 'TH_VatTu_CaoAp',
     SUM_250: 'TH_250W',
     SUM_150: 'TH_150W',
@@ -158,6 +160,7 @@ const BUDGET_HEADERS = ['Mã đợt', 'Mã CV', 'Phân hệ', 'Công suất', 'T
 const TASK_HEADERS = ['Mã việc', 'Thời gian giao', 'Phân hệ', 'Tên tuyến / TBA', 'Công suất', 'Số cột', 'Cần đèn', 'Mức độ', 'Nội dung sự cố', 'Hạn xử lý', 'Trạng thái', 'Mã phiếu xử lý', 'Thời gian hoàn thành'];
 const AUDIT_HEADERS = ['Thời gian sửa', 'Mã phiếu', 'Người hiệu chỉnh', 'Nội dung trước sửa', 'Nội dung sau sửa', 'Lý do'];
 const ACCOUNT_HEADERS = ['Tên đăng nhập', 'Mật khẩu (SHA-256)', 'Họ tên / Đơn vị', 'Vai trò', 'Số điện thoại', 'Trạng thái', 'Ngày tạo'];
+const PUSH_SUB_HEADERS = ['Tên đăng nhập', 'Vai trò', 'Endpoint', 'P256DH', 'Auth', 'Thiết bị', 'Cập nhật lúc'];
 
 function onOpen() {
   SpreadsheetApp.getUi()
@@ -209,6 +212,9 @@ function handleApiRequest_(action, payload) {
       case 'saveAccount': result = saveAccount(payload); break;
       case 'resetAccountPassword': result = resetAccountPassword(payload); break;
       case 'toggleAccountStatus': result = toggleAccountStatus(payload); break;
+      case 'savePushSubscription': result = savePushSubscription(payload); break;
+      case 'removePushSubscription': result = removePushSubscription(payload); break;
+      case 'testMyPush': result = testMyPush(payload); break;
       default:
         result = { success: false, message: 'Hành động không được hỗ trợ.' };
     }
@@ -232,7 +238,8 @@ function ensureInitialized_() {
     !ss.getSheetByName(CONFIG.SHEETS.BUDGET) ||
     !ss.getSheetByName(CONFIG.SHEETS.TASKS) ||
     !ss.getSheetByName(CONFIG.SHEETS.AUDIT) ||
-    !ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS)
+    !ss.getSheetByName(CONFIG.SHEETS.ACCOUNTS) ||
+    !ss.getSheetByName(CONFIG.SHEETS.PUSH_SUBS)
   ) {
     setupDatabase(true);
   }
@@ -312,6 +319,14 @@ function setupDatabase(silent) {
     shAcc.getRange(2, 1, defaultAccounts.length, ACCOUNT_HEADERS.length).setValues(defaultAccounts);
     styleHeader_(shAcc, ACCOUNT_HEADERS.length, '#0f172a');
     shAcc.autoResizeColumns(1, ACCOUNT_HEADERS.length);
+  }
+
+  let shPush = ss.getSheetByName(CONFIG.SHEETS.PUSH_SUBS);
+  if (!shPush) {
+    shPush = ss.insertSheet(CONFIG.SHEETS.PUSH_SUBS);
+    shPush.getRange(1, 1, 1, PUSH_SUB_HEADERS.length).setValues([PUSH_SUB_HEADERS]);
+    styleHeader_(shPush, PUSH_SUB_HEADERS.length, '#0369a1');
+    shPush.autoResizeColumns(1, PUSH_SUB_HEADERS.length);
   }
 
   getOrCreateDriveFolder_();
@@ -971,6 +986,40 @@ function submitTicket(payload) {
       }
     }
 
+    // Gửi Web Push thông báo sự cố phát sinh / lặp lỗi hoặc phiếu mới chờ duyệt
+    try {
+      const hasIncident = Boolean(payload.coPhatSinh || canhBaoLapLoi);
+      if (hasIncident) {
+        const incParts = [];
+        if (payload.coPhatSinh) incParts.push('Phát sinh: ' + String(payload.noiDungPhatSinh || 'Ngoài dự toán').trim());
+        if (canhBaoLapLoi) incParts.push(canhBaoLapLoi);
+        sendWebPushToTargets_(
+          function (r) { return (r[1] === ROLES.OWNER || r[1] === ROLES.CONTRACTOR) && r[0] !== user.username; },
+          {
+            title: '⚠️ Sự cố phát sinh: ' + tenTuyen + ' — Cột ' + cotLabel,
+            body: incParts.join(' • ') + ' (' + user.fullName + ')',
+            url: '/',
+            tag: 'sccc-inc-' + maPhieu,
+            urgent: true
+          }
+        );
+      } else {
+        const targetRoles = initialStatus === 'Chờ CĐT duyệt' ? [ROLES.OWNER] : [ROLES.CONTRACTOR, ROLES.OWNER];
+        sendWebPushToTargets_(
+          function (r) { return targetRoles.indexOf(r[1]) !== -1 && r[0] !== user.username; },
+          {
+            title: '📝 Phiếu mới ' + maPhieu + ' (' + tenTuyen + ')',
+            body: 'Cột ' + cotLabel + ' • ' + lkList.join(', ') + ' — ' + user.fullName,
+            url: '/',
+            tag: 'sccc-ticket-' + maPhieu,
+            urgent: false
+          }
+        );
+      }
+    } catch (pushErr) {
+      Logger.log('submitTicket push error: ' + pushErr);
+    }
+
     return { success: true, maPhieu: maPhieu, record: rowToRecord_(row.map(String)) };
   } finally {
     lock.releaseLock();
@@ -1108,6 +1157,45 @@ function updateTicketStatus(payload) {
     if (requestedStatus === 'Đã duyệt' || curStatus === 'Đã duyệt') {
       rebuildSummarySheets();
     }
+
+    // Gửi Web Push khi trả phiếu làm lại hoặc trình CĐT duyệt
+    try {
+      const rowMeta = shLog.getRange(targetRow, 4, 1, 5).getDisplayValues()[0];
+      const ticketCrew = String(rowMeta[0] || '');
+      const ticketRoute = String(rowMeta[2] || '');
+      const ticketCot = String(rowMeta[4] || '');
+      if (requestedStatus === 'Yêu cầu làm lại') {
+        const uMatch = ticketCrew.match(/\(@([a-z0-9._-]+)\)/i);
+        const creatorUser = uMatch ? uMatch[1].toLowerCase() : '';
+        sendWebPushToTargets_(
+          function (r) {
+            if (creatorUser) return r[0] === creatorUser;
+            return r[1] === ROLES.CREW;
+          },
+          {
+            title: '↩️ Yêu cầu làm lại: ' + payload.maPhieu,
+            body: ticketRoute + ' — Cột ' + ticketCot + (rawNote ? (' • ' + rawNote) : ''),
+            url: '/',
+            tag: 'sccc-redo-' + payload.maPhieu,
+            urgent: true
+          }
+        );
+      } else if (requestedStatus === 'Chờ CĐT duyệt' && user.role === ROLES.CONTRACTOR) {
+        sendWebPushToTargets_(
+          function (r) { return r[1] === ROLES.OWNER && r[0] !== user.username; },
+          {
+            title: '📤 Chờ CĐT nghiệm thu: ' + payload.maPhieu,
+            body: ticketRoute + ' — Cột ' + ticketCot + ' (' + user.fullName + ' đã trình)',
+            url: '/',
+            tag: 'sccc-owner-' + payload.maPhieu,
+            urgent: false
+          }
+        );
+      }
+    } catch (pushErr) {
+      Logger.log('updateTicketStatus push error: ' + pushErr);
+    }
+
     return { success: true };
   } finally {
     lock.releaseLock();
@@ -1416,12 +1504,32 @@ function createDispatchTask(payload) {
     const hanXuLy = Utilities.formatDate(new Date(now.getTime() + hoursAdd * 3600 * 1000), tz, 'dd/MM/yyyy HH:mm');
 
     const desc = sanitizeSheetCell_('[' + user.roleLabel + ' - ' + user.fullName + '] ' + String(payload.noiDung || '').trim(), 600);
+    const taskRoute = sanitizeSheetCell_(payload.tenTuyen || '', 200);
+    const taskCot = sanitizeSheetCell_(payload.soCot || '', 60);
     sh.appendRow([
       maViec, thoiGian, sanitizeSheetCell_(payload.phanHe || 'Chiếu sáng cao áp', 80),
-      sanitizeSheetCell_(payload.tenTuyen || '', 200), sanitizeSheetCell_(payload.congSuat || '', 40),
-      sanitizeSheetCell_(payload.soCot || '', 60), sanitizeSheetCell_(payload.canDen || 'Đơn', 30),
+      taskRoute, sanitizeSheetCell_(payload.congSuat || '', 40),
+      taskCot, sanitizeSheetCell_(payload.canDen || 'Đơn', 30),
       mucDo, desc, hanXuLy, 'Chờ xử lý', '', ''
     ]);
+
+    // Gửi Web Push ngay cho Đội sửa chữa & các Giám sát khác khi có lệnh báo hỏng / giao việc
+    try {
+      const isUrgent = mucDo === 'Khẩn cấp';
+      sendWebPushToTargets_(
+        function (r) { return r[0] !== user.username; },
+        {
+          title: (isUrgent ? '🔴 KHẨN CẤP (4h): ' : '📌 Báo hỏng mới: ') + taskRoute + ' — Cột ' + taskCot,
+          body: (String(payload.noiDung || '').trim() || 'Yêu cầu kiểm tra xử lý sự cố') + ' | Hạn: ' + hanXuLy,
+          url: '/',
+          tag: 'sccc-task-' + maViec,
+          urgent: isUrgent
+        }
+      );
+    } catch (pushErr) {
+      Logger.log('createDispatchTask push error: ' + pushErr);
+    }
+
     return { success: true, maViec: maViec };
   } finally {
     lock.releaseLock();
@@ -1549,5 +1657,164 @@ function writeSummaryTable_(ss, sheetName, headers, rows, numericStartColIndex, 
       totalRow[c] = sum;
     }
     sh.getRange(rows.length + 2, 1, 1, headers.length).setValues([totalRow]).setBackground('#f1f5f9').setFontWeight('bold');
+  }
+}
+
+/* ==================== THÔNG BÁO ĐẨY PWA (WEB PUSH QUA VERCEL) ==================== */
+function savePushSubscription(payload) {
+  const user = getSessionUser_(payload && payload.token);
+  if (!user) return { success: false, message: 'Vui lòng đăng nhập để bật thông báo.' };
+
+  const sub = payload && payload.subscription;
+  const endpoint = sub && typeof sub.endpoint === 'string' ? sub.endpoint.trim() : '';
+  const p256dh = sub && sub.keys && typeof sub.keys.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
+  const auth = sub && sub.keys && typeof sub.keys.auth === 'string' ? sub.keys.auth.trim() : '';
+  if (!endpoint || endpoint.indexOf('https://') !== 0 || endpoint.length > 1000 || !p256dh || !auth) {
+    return { success: false, message: 'Thông tin đăng ký thiết bị không hợp lệ.' };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureInitialized_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEETS.PUSH_SUBS);
+    const tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
+    const nowStr = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
+    const device = sanitizeSheetCell_(payload.device || 'Web PWA', 160);
+
+    const lastRow = sh.getLastRow();
+    let targetRow = -1;
+    if (lastRow > 1) {
+      const eps = sh.getRange(2, 3, lastRow - 1, 1).getDisplayValues();
+      for (let i = 0; i < eps.length; i++) {
+        if (eps[i][0] === endpoint) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+
+    const rowData = [user.username, user.role, endpoint, p256dh, auth, device, nowStr];
+    if (targetRow !== -1) {
+      sh.getRange(targetRow, 1, 1, PUSH_SUB_HEADERS.length).setValues([rowData]);
+    } else {
+      sh.appendRow(rowData);
+    }
+    return { success: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function removePushSubscription(payload) {
+  const user = getSessionUser_(payload && payload.token);
+  if (!user) return { success: false, message: 'Phiên đăng nhập không hợp lệ.' };
+  const endpoint = String(payload && payload.endpoint || '').trim();
+  if (!endpoint) return { success: true };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEETS.PUSH_SUBS);
+    if (!sh || sh.getLastRow() < 2) return { success: true };
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i][2] === endpoint && (rows[i][0] === user.username || user.role === ROLES.OWNER)) {
+        sh.deleteRow(i + 2);
+      }
+    }
+    return { success: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testMyPush(payload) {
+  const user = getSessionUser_(payload && payload.token);
+  if (!user) return { success: false, message: 'Vui lòng đăng nhập.' };
+
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('PUSH_API_SECRET')) {
+    return { success: false, message: 'Chưa cấu hình PUSH_API_SECRET trong Script Properties của Apps Script.' };
+  }
+
+  const res = sendWebPushToTargets_(
+    function (r) { return r[0] === user.username; },
+    {
+      title: '🔔 Kiểm tra thông báo thành công!',
+      body: 'Xin chào ' + user.fullName + ' — Thiết bị của bạn đã sẵn sàng nhận cảnh báo sự cố ngoài màn hình.',
+      url: '/',
+      tag: 'sccc-test-' + Date.now(),
+      urgent: false
+    }
+  );
+  if (!res) return { success: false, message: 'Không tìm thấy thiết bị đăng ký hoặc dịch vụ Push chưa sẵn sàng.' };
+  if (res.sent > 0) return { success: true, sent: res.sent, message: 'Đã gửi thông báo thử tới ' + res.sent + ' thiết bị!' };
+  return { success: false, message: res.message || 'Không gửi được thông báo tới thiết bị (hãy bật lại thông báo).' };
+}
+
+function sendWebPushToTargets_(filterFn, notification) {
+  const props = PropertiesService.getScriptProperties();
+  const pushSecret = (props.getProperty('PUSH_API_SECRET') || '').trim();
+  if (!pushSecret) return null; // Chưa cấu hình secret -> bỏ qua an toàn
+
+  const pushUrl = (props.getProperty('PUSH_API_URL') || CONFIG.DEFAULT_PUSH_API_URL).trim();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(CONFIG.SHEETS.PUSH_SUBS);
+  if (!sh || sh.getLastRow() < 2) return { sent: 0, failed: 0 };
+
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, PUSH_SUB_HEADERS.length).getDisplayValues();
+  const subs = [];
+  const seen = {};
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r[2] || r[2].indexOf('https://') !== 0 || !r[3] || !r[4]) continue;
+    if (seen[r[2]]) continue;
+    if (filterFn(r)) {
+      seen[r[2]] = true;
+      subs.push({
+        endpoint: r[2],
+        keys: { p256dh: r[3], auth: r[4] }
+      });
+    }
+  }
+  if (!subs.length) return { sent: 0, failed: 0 };
+
+  const resp = UrlFetchApp.fetch(pushUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-push-secret': pushSecret },
+    payload: JSON.stringify({ subscriptions: subs, notification: notification }),
+    muteHttpExceptions: true
+  });
+
+  const code = resp.getResponseCode();
+  let parsed = null;
+  try { parsed = JSON.parse(resp.getContentText() || '{}'); } catch (e) {}
+  if (code !== 200 || !parsed) {
+    Logger.log('WebPush HTTP ' + code + ': ' + resp.getContentText());
+    return { sent: 0, failed: subs.length, message: 'Dịch vụ Push phản hồi HTTP ' + code };
+  }
+
+  if (Array.isArray(parsed.expiredEndpoints) && parsed.expiredEndpoints.length > 0) {
+    pruneExpiredPushEndpoints_(sh, parsed.expiredEndpoints);
+  }
+  return parsed;
+}
+
+function pruneExpiredPushEndpoints_(sh, expiredList) {
+  try {
+    const dead = {};
+    expiredList.forEach(function (ep) { dead[ep] = true; });
+    const lastRow = sh.getLastRow();
+    if (lastRow < 2) return;
+    const eps = sh.getRange(2, 3, lastRow - 1, 1).getDisplayValues();
+    for (let i = eps.length - 1; i >= 0; i--) {
+      if (dead[eps[i][0]]) sh.deleteRow(i + 2);
+    }
+  } catch (e) {
+    Logger.log('pruneExpiredPushEndpoints_ error: ' + e);
   }
 }

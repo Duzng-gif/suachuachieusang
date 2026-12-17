@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="Chiếu Sáng">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png">
   <title>Giám sát Sửa chữa Chiếu sáng & Giao thông</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
@@ -401,6 +401,7 @@
             <button id="btnModeSup" class="mode-btn active" onclick="switchMode('sup')">🛡️ Quản lý & Duyệt</button>
             <button id="btnModeCrew" class="mode-btn" onclick="switchMode('crew')">👷 Lập phiếu</button>
           </div>
+          <button id="btnPushToggle" class="hdr-icon-btn" onclick="openPushModal()" title="Thông báo sự cố ngoài màn hình">🔕 Bật TB</button>
           <button class="hdr-icon-btn" onclick="openChangePwModal()" title="Đổi mật khẩu">🔑</button>
           <button class="hdr-icon-btn" onclick="doLogout()" title="Đăng xuất">🚪 Thoát</button>
         </div>
@@ -791,9 +792,29 @@
         <button class="btn btn-outline btn-xs" onclick="document.getElementById('pwModal').classList.add('hidden')">✕</button>
       </div>
       <div style="margin-bottom:10px;"><label>Mật khẩu hiện tại</label><input type="password" id="pw_old"></div>
-      <div style="margin-bottom:10px;"><label>Mật khẩu mới (tối thiểu 4 ký tự)</label><input type="password" id="pw_new"></div>
+      <div style="margin-bottom:10px;"><label>Mật khẩu mới (tối thiểu 6 ký tự)</label><input type="password" id="pw_new"></div>
       <div style="margin-bottom:14px;"><label>Nhập lại mật khẩu mới</label><input type="password" id="pw_confirm"></div>
       <button class="btn btn-primary btn-block" onclick="submitMyPassword()">💾 Lưu mật khẩu mới</button>
+    </div>
+  </div>
+
+  <!-- Modal Cài đặt Thông báo đẩy ngoài màn hình (PWA Web Push) -->
+  <div id="pushModal" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+    <div class="modal-box" style="max-width:460px;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+        <b style="color:var(--primary-dark);">🔔 Thông báo sự cố ngoài màn hình</b>
+        <button class="btn btn-outline btn-xs" onclick="document.getElementById('pushModal').classList.add('hidden')">✕</button>
+      </div>
+      <div id="pushStatusBox" style="margin-bottom:12px;"></div>
+      <div style="font-size:12.5px; color:var(--muted); background:#f8fafc; padding:10px 12px; border-radius:10px; border:1px solid var(--border); margin-bottom:14px;">
+        <b style="color:var(--text);">Hệ thống tự động báo ngay khi có:</b>
+        <ul style="margin:6px 0 0 18px; padding:0; line-height:1.6;">
+          <li>🔴 Lệnh báo hỏng / Giao việc mới (Khẩn cấp SLA 4h &amp; Bình thường)</li>
+          <li>⚠️ Phiếu phát sinh ngoài dự toán hoặc Cảnh báo lặp lỗi 90 ngày</li>
+          <li>↩️ Phiếu bị trả <b>Yêu cầu làm lại</b> / Trình CĐT nghiệm thu</li>
+        </ul>
+      </div>
+      <div id="pushActionBox" style="display:flex; flex-direction:column; gap:8px;"></div>
     </div>
   </div>
 
@@ -864,6 +885,7 @@
 
     /* ==================== INIT & AUTH ==================== */
     window.onload = function() {
+      registerPushServiceWorker();
       updateNetBadge();
       window.addEventListener('online', updateNetBadge);
       window.addEventListener('offline', updateNetBadge);
@@ -942,7 +964,11 @@
 
     function doLogout() {
       if (!confirm('Bạn muốn đăng xuất khỏi tài khoản ' + (currentUser ? currentUser.fullName : '') + '?')) return;
-      apiCall('logoutUser', { token: authToken }).catch(() => {});
+      const oldToken = authToken;
+      if (activePushEndpoint && oldToken) {
+        apiCall('removePushSubscription', { token: oldToken, endpoint: activePushEndpoint }).catch(() => {});
+      }
+      apiCall('logoutUser', { token: oldToken }).catch(() => {});
       localStorage.removeItem('gs_auth_token_v3');
       authToken = '';
       currentUser = null;
@@ -986,6 +1012,208 @@
         switchMode('crew');
       }
       loadData();
+      syncPushStatus(true);
+    }
+
+    /* ==================== PWA WEB PUSH NOTIFICATIONS ==================== */
+    let swRegistration = null;
+    let activePushEndpoint = '';
+
+    function isIosDevice() {
+      return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+    function isStandalonePwa() {
+      return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    }
+    function getDeviceLabel() {
+      const ua = navigator.userAgent || '';
+      if (/iPhone/i.test(ua)) return 'iPhone PWA';
+      if (/iPad/i.test(ua)) return 'iPad PWA';
+      if (/Android/i.test(ua)) return 'Android PWA';
+      if (/Windows/i.test(ua)) return 'Windows Web';
+      if (/Mac/i.test(ua)) return 'macOS Web';
+      return 'Web Browser';
+    }
+    function urlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const rawData = window.atob(base64);
+      const outputArray = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+      return outputArray;
+    }
+
+    function registerPushServiceWorker() {
+      if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+      if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        return Promise.resolve(null);
+      }
+      return navigator.serviceWorker.register('/sw.js', { scope: '/' })
+        .then(reg => { swRegistration = reg; return reg; })
+        .catch(() => null);
+    }
+
+    function updatePushHeaderButton(isOn) {
+      const btn = document.getElementById('btnPushToggle');
+      if (!btn) return;
+      if (isOn) {
+        btn.textContent = '🔔 Đã bật TB';
+        btn.style.background = 'rgba(16, 185, 129, 0.28)';
+        btn.style.borderColor = 'rgba(167, 243, 208, 0.55)';
+      } else {
+        btn.textContent = '🔕 Bật TB';
+        btn.style.background = '';
+        btn.style.borderColor = '';
+      }
+    }
+
+    async function syncPushStatus(autoSaveToServer) {
+      try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+          activePushEndpoint = '';
+          updatePushHeaderButton(false);
+          return null;
+        }
+        const reg = swRegistration || await registerPushServiceWorker() || await navigator.serviceWorker.ready;
+        if (!reg || !reg.pushManager) { updatePushHeaderButton(false); return null; }
+        const sub = await reg.pushManager.getSubscription();
+        if (sub && Notification.permission === 'granted') {
+          activePushEndpoint = sub.endpoint;
+          updatePushHeaderButton(true);
+          if (autoSaveToServer && authToken) {
+            apiCall('savePushSubscription', { subscription: sub.toJSON(), device: getDeviceLabel() }).catch(() => {});
+          }
+          return sub;
+        }
+        activePushEndpoint = '';
+        updatePushHeaderButton(false);
+        return null;
+      } catch (e) {
+        updatePushHeaderButton(false);
+        return null;
+      }
+    }
+
+    async function openPushModal() {
+      document.getElementById('pushModal').classList.remove('hidden');
+      await renderPushModalContent();
+    }
+
+    async function renderPushModalContent() {
+      const statusBox = document.getElementById('pushStatusBox');
+      const actionBox = document.getElementById('pushActionBox');
+      statusBox.innerHTML = '<div class="alert alert-info">⏳ Đang kiểm tra trạng thái thông báo của thiết bị...</div>';
+      actionBox.innerHTML = '';
+
+      if (isIosDevice() && !isStandalonePwa()) {
+        statusBox.innerHTML = '<div class="alert alert-warn">📱 <b>Hướng dẫn cho iPhone / iPad:</b><br>Để nhận thông báo ngoài màn hình khóa trên iOS (từ iOS 16.4 trở lên), bạn hãy bấm nút <b>Chia sẻ (↑)</b> trong Safari → chọn <b>Thêm vào Màn hình chính</b>, sau đó mở ứng dụng từ biểu tượng ngoài màn hình chính rồi bấm <b>Bật TB</b>.</div>';
+        return;
+      }
+
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        statusBox.innerHTML = '<div class="alert alert-warn">⚠️ Trình duyệt hiện tại chưa hỗ trợ thông báo đẩy (Web Push). Hãy dùng Chrome / Edge trên Android hoặc Safari (đã thêm ra Màn hình chính) trên iPhone.</div>';
+        return;
+      }
+
+      if (Notification.permission === 'denied') {
+        statusBox.innerHTML = '<div class="alert alert-danger">🚫 Bạn đã chặn quyền thông báo cho trang web này. Hãy vào <b>Cài đặt trình duyệt / Cài đặt điện thoại → Thông báo</b> để cho phép lại, sau đó tải lại trang.</div>';
+        return;
+      }
+
+      const sub = await syncPushStatus(false);
+      if (sub) {
+        statusBox.innerHTML = '<div class="alert alert-ok">✅ <b>Đã bật thông báo sự cố</b> trên thiết bị này (' + esc(getDeviceLabel()) + '). Bạn sẽ nhận cảnh báo ngay ngoài màn hình ngay cả khi đã đóng ứng dụng.</div>';
+        actionBox.innerHTML =
+          '<button class="btn btn-primary btn-block" onclick="sendTestWebPush()">🧪 Gửi thử thông báo ngay</button>' +
+          '<button class="btn btn-outline btn-block" style="color:#dc2626;border-color:#fca5a5;" onclick="disableWebPush()">🔕 Tắt thông báo trên thiết bị này</button>';
+      } else {
+        statusBox.innerHTML = '<div class="alert alert-info">🔕 Thiết bị này <b>chưa bật</b> thông báo đẩy. Bấm nút bên dưới và chọn <b>Cho phép (Allow)</b> để nhận cảnh báo sự cố tức thời.</div>';
+        actionBox.innerHTML =
+          '<button class="btn btn-success btn-block" onclick="enableWebPush()">🔔 Bật thông báo sự cố trên máy này</button>';
+      }
+    }
+
+    async function enableWebPush() {
+      try {
+        setLoading(true);
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setLoading(false);
+          showToast('⚠️ Bạn chưa cấp quyền thông báo cho ứng dụng');
+          renderPushModalContent();
+          return;
+        }
+
+        const keyRes = await fetch('/api/push', { method: 'GET', cache: 'no-store' });
+        if (!keyRes.ok) throw new Error('Không kết nối được dịch vụ Push (/api/push). Hãy mở từ tên miền Vercel chính thức.');
+        const keyData = await keyRes.json();
+        if (!keyData || !keyData.publicKey) {
+          throw new Error('Máy chủ Vercel chưa cấu hình biến môi trường VAPID_PUBLIC_KEY.');
+        }
+
+        const reg = swRegistration || await registerPushServiceWorker() || await navigator.serviceWorker.ready;
+        if (!reg) throw new Error('Không thể khởi tạo Service Worker.');
+
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+          });
+        }
+
+        const saveRes = await apiCall('savePushSubscription', {
+          subscription: sub.toJSON(),
+          device: getDeviceLabel()
+        });
+        setLoading(false);
+        if (saveRes && saveRes.success) {
+          activePushEndpoint = sub.endpoint;
+          updatePushHeaderButton(true);
+          showToast('🔔 Đã bật thông báo sự cố trên thiết bị này!');
+          renderPushModalContent();
+        } else {
+          showToast('❌ ' + (saveRes && saveRes.message ? saveRes.message : 'Không lưu được đăng ký thông báo'));
+        }
+      } catch (err) {
+        setLoading(false);
+        showToast('❌ ' + (err && err.message ? err.message : 'Lỗi bật thông báo'));
+        renderPushModalContent();
+      }
+    }
+
+    async function disableWebPush() {
+      try {
+        setLoading(true);
+        const reg = swRegistration || await navigator.serviceWorker.ready;
+        const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+        if (sub) {
+          await apiCall('removePushSubscription', { endpoint: sub.endpoint }).catch(() => {});
+          await sub.unsubscribe();
+        }
+        activePushEndpoint = '';
+        updatePushHeaderButton(false);
+        setLoading(false);
+        showToast('🔕 Đã tắt thông báo trên thiết bị này');
+        renderPushModalContent();
+      } catch (err) {
+        setLoading(false);
+        showToast('❌ ' + err.message);
+      }
+    }
+
+    function sendTestWebPush() {
+      setLoading(true);
+      apiCall('testMyPush', {})
+        .then(res => {
+          setLoading(false);
+          if (res && res.success) showToast('✅ ' + (res.message || 'Đã gửi thông báo thử!'));
+          else showToast('⚠️ ' + (res && res.message ? res.message : 'Chưa gửi được thông báo thử'));
+        })
+        .catch(err => {
+          setLoading(false);
+          showToast('❌ ' + err.message);
+        });
     }
 
     function openChangePwModal() {

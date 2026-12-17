@@ -1,0 +1,9 @@
+{
+  "name": "suachuachieusang",
+  "version": "3.1.0",
+  "private": true,
+  "description": "PWA Giám sát Sửa chữa Chiếu sáng & Giao thông + Web Push API",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}
